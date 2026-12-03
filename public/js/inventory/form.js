@@ -1,7 +1,10 @@
-import { showToast } from '/public/js/core/dom.js';
+import { showToast, confirmDelete } from '/public/js/core/dom.js';
 import { escapeHtml } from '/public/js/core/utils.js';
+import { IMAGE_MAX_PHOTOS, IMAGE_MAX_SIZE_KB, IMAGE_MAX_SIZE_BYTES, isImageFile, compressImageIfNeeded } from '/public/js/utils/image-upload.js?v=1';
 
 let technicianList = [];
+let _selectedFiles = [];
+let _existingPhotos = [];
 
 export function getTodayDateString() {
   const d = new Date();
@@ -183,6 +186,223 @@ export function navigateInventoryHandler() {
   window.location.hash = '#/inventory';
 }
 
+function updatePhotoCounter() {
+  const countEl = document.getElementById('inventoryPhotoCount');
+  if (!countEl) return;
+  const total = _existingPhotos.length + _selectedFiles.length;
+  countEl.textContent = `${total}/${IMAGE_MAX_PHOTOS} fotos selecionadas`;
+}
+
+function renderNewPhotosPreview() {
+  updatePhotoCounter();
+  const preview = document.getElementById('inventoryPhotoPreview');
+  if (!preview) return;
+  preview.innerHTML = _selectedFiles
+    .map(
+      (f, idx) =>
+        `<span class="inline-flex items-center gap-1.5 text-xs bg-slate-100 text-slate-700 pl-2.5 pr-1.5 py-1 rounded-lg border border-slate-200">
+          <svg class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+          <span class="truncate max-w-[140px]" title="${escapeHtml(f.name)}">${escapeHtml(f.name)}</span>
+          <span class="text-[10px] text-slate-400 shrink-0">(${Math.max(1, Math.round(f.size / 1024))} KB)</span>
+          <button type="button" class="text-slate-400 hover:text-red-500 p-0.5 rounded cursor-pointer" data-remove-new-photo="${idx}" aria-label="Remover foto">
+            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+          </button>
+        </span>`
+    )
+    .join('');
+}
+
+async function renderExistingPhotos(itemId) {
+  updatePhotoCounter();
+  const container = document.getElementById('inventoryExistingPhotos');
+  if (!container) return;
+
+  if (!_existingPhotos.length || !itemId) {
+    container.innerHTML = '';
+    return;
+  }
+
+  container.innerHTML = _existingPhotos
+    .map(
+      (filename) =>
+        `<div class="relative group w-20 h-20 rounded-xl border border-slate-200 bg-slate-100 overflow-hidden flex items-center justify-center" data-existing-photo="${escapeHtml(filename)}">
+          <span class="text-[10px] text-slate-400 px-1 text-center truncate">Carregando...</span>
+          <button type="button" data-remove-existing-photo="${escapeHtml(filename)}"
+            class="absolute top-1 right-1 bg-red-500/90 hover:bg-red-600 text-white rounded-full p-0.5 opacity-90 hover:opacity-100 cursor-pointer transition"
+            title="Remover foto salva" aria-label="Remover foto salva">
+            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+          </button>
+        </div>`
+    )
+    .join('');
+
+  for (const filename of _existingPhotos) {
+    const card = container.querySelector(`[data-existing-photo="${CSS.escape ? CSS.escape(filename) : filename}"]`);
+    if (!card) continue;
+    try {
+      const resp = await fetch(`/app/api/index.php?route=inventory&action=photo&id=${encodeURIComponent(itemId)}&file=${encodeURIComponent(filename)}`);
+      if (!resp.ok) continue;
+      const blob = await resp.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const img = document.createElement('img');
+      img.src = objUrl;
+      img.alt = filename;
+      img.className = 'w-full h-full object-cover cursor-pointer';
+      img.addEventListener('click', () => window.open(objUrl, '_blank', 'noopener'));
+      const placeholder = card.querySelector('span');
+      if (placeholder) placeholder.replaceWith(img);
+    } catch {
+      // ignore thumbnail load error
+    }
+  }
+}
+
+export async function handleInventoryFilesSelected(incomingFiles) {
+  const errEl = document.getElementById('inventoryPhotoError');
+  const input = document.getElementById('inventoryPhotoInput');
+  if (errEl) errEl.classList.add('hidden');
+  let error = '';
+
+  if (!incomingFiles || incomingFiles.length === 0) return;
+
+  const totalAfter = _existingPhotos.length + _selectedFiles.length + incomingFiles.length;
+  if (totalAfter > IMAGE_MAX_PHOTOS) {
+    error = `Limite de ${IMAGE_MAX_PHOTOS} fotos excedido. Você já possui ${_existingPhotos.length + _selectedFiles.length}.`;
+    if (errEl) {
+      errEl.textContent = error;
+      errEl.classList.remove('hidden');
+    }
+    if (input) input.value = '';
+    return;
+  }
+
+  for (const f of incomingFiles) {
+    if (!isImageFile(f)) {
+      error = `O arquivo "${f.name}" não é uma imagem aceita (JPG, PNG, WEBP).`;
+      break;
+    }
+  }
+
+  if (error) {
+    if (errEl) {
+      errEl.textContent = error;
+      errEl.classList.remove('hidden');
+    }
+    if (input) input.value = '';
+    return;
+  }
+
+  for (const f of incomingFiles) {
+    try {
+      const processed = await compressImageIfNeeded(f, IMAGE_MAX_SIZE_KB);
+      if (processed.size > IMAGE_MAX_SIZE_BYTES) {
+        error = `A foto "${f.name}" excede ${IMAGE_MAX_SIZE_KB} KB.`;
+        break;
+      }
+      _selectedFiles.push(processed);
+    } catch {
+      _selectedFiles.push(f);
+    }
+  }
+
+  if (error && errEl) {
+    errEl.textContent = error;
+    errEl.classList.remove('hidden');
+  }
+
+  if (input) input.value = '';
+  renderNewPhotosPreview();
+}
+
+function setupInventoryPhotoUpload() {
+  const dropzone = document.getElementById('inventoryPhotoDropzone');
+  const input = document.getElementById('inventoryPhotoInput');
+  const preview = document.getElementById('inventoryPhotoPreview');
+  const existing = document.getElementById('inventoryExistingPhotos');
+
+  if (preview && !preview.dataset.bound) {
+    preview.dataset.bound = '1';
+    preview.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-remove-new-photo]');
+      if (!btn) return;
+      const idx = Number(btn.dataset.removeNewPhoto);
+      if (!Number.isNaN(idx) && idx >= 0 && idx < _selectedFiles.length) {
+        _selectedFiles.splice(idx, 1);
+        renderNewPhotosPreview();
+      }
+    });
+  }
+
+  if (existing && !existing.dataset.bound) {
+    existing.dataset.bound = '1';
+    existing.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-remove-existing-photo]');
+      if (!btn) return;
+      const filename = btn.dataset.removeExistingPhoto;
+      const itemId = document.getElementById('inventoryId')?.value;
+      if (!filename || !itemId) return;
+
+      const confirmed = await confirmDelete('Remover Foto', 'Tem certeza que deseja remover a foto', filename);
+      if (!confirmed) return;
+
+      try {
+        const res = await fetch(
+          `/app/api/index.php?route=inventory&action=delete-photo&id=${encodeURIComponent(itemId)}&file=${encodeURIComponent(filename)}`,
+          { method: 'DELETE' }
+        );
+        const json = await res.json();
+        if (json.success) {
+          _existingPhotos = Array.isArray(json.data?.fotos)
+            ? json.data.fotos
+            : _existingPhotos.filter((f) => f !== filename);
+          await renderExistingPhotos(itemId);
+          showToast('Foto removida com sucesso.', 'success');
+        } else {
+          showToast(json.message || 'Erro ao remover foto', 'error');
+        }
+      } catch {
+        showToast('Erro ao remover foto', 'error');
+      }
+    });
+  }
+
+  if (dropzone && input && !dropzone.dataset.bound) {
+    dropzone.dataset.bound = '1';
+    dropzone.addEventListener('click', () => input.click());
+
+    ['dragenter', 'dragover'].forEach((evt) => {
+      dropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dropzone.classList.add('border-sky-500', 'bg-sky-50');
+      });
+    });
+
+    ['dragleave', 'drop'].forEach((evt) => {
+      dropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dropzone.classList.remove('border-sky-500', 'bg-sky-50');
+      });
+    });
+
+    dropzone.addEventListener('drop', async (e) => {
+      const dt = e.dataTransfer;
+      if (dt && dt.files && dt.files.length > 0) {
+        await handleInventoryFilesSelected(Array.from(dt.files));
+      }
+    });
+  }
+
+  if (input && !input.dataset.bound) {
+    input.dataset.bound = '1';
+    input.addEventListener('change', async () => {
+      const rawFiles = Array.from(input.files || []);
+      await handleInventoryFilesSelected(rawFiles);
+    });
+  }
+}
+
 export async function loadInventoryForm() {
   const form = document.getElementById('inventoryForm');
   if (!form) return;
@@ -202,6 +422,16 @@ export async function loadInventoryForm() {
   document.getElementById('inventoryDataRetirada').value = getTodayDateString();
   document.getElementById('inventoryDataDevolucao').value = '';
   document.getElementById('inventoryObservacoes').value = '';
+
+  _selectedFiles = [];
+  _existingPhotos = [];
+  const errEl = document.getElementById('inventoryPhotoError');
+  if (errEl) errEl.classList.add('hidden');
+  const photoInput = document.getElementById('inventoryPhotoInput');
+  if (photoInput) photoInput.value = '';
+  renderNewPhotosPreview();
+  await renderExistingPhotos(null);
+  setupInventoryPhotoUpload();
 
   // Setup category change handler and initial placeholders
   const categorySelect = document.getElementById('inventoryCategoria');
@@ -251,6 +481,8 @@ export async function loadInventoryForm() {
       document.getElementById('inventoryDataDevolucao').value = item.data_devolucao || '';
       document.getElementById('inventoryObservacoes').value = item.observacoes || '';
 
+      _existingPhotos = Array.isArray(item.fotos) ? item.fotos : [];
+      await renderExistingPhotos(item.id);
       updateCategoryPlaceholders();
     } catch (e) {
       showToast('Erro ao carregar item de inventário', 'error');
@@ -338,6 +570,30 @@ export async function saveInventoryForm(e) {
     const result = await response.json();
 
     if (result.success) {
+      const savedId = isEdit ? parseInt(id, 10) : (result.data && result.data.id ? parseInt(result.data.id, 10) : 0);
+
+      if (_selectedFiles.length > 0 && savedId > 0) {
+        const formData = new FormData();
+        formData.append('id', String(savedId));
+        _selectedFiles.forEach((f) => formData.append('fotos[]', f));
+
+        try {
+          const uploadResp = await fetch('/app/api/index.php?route=inventory&action=upload-photos', {
+            method: 'POST',
+            body: formData,
+          });
+          const uploadRes = await uploadResp.json();
+          if (!uploadRes.success) {
+            showToast(uploadRes.message || 'Item salvo, mas houve erro ao enviar as fotos.', 'error');
+            return { ...result, photoUploadSuccess: false };
+          }
+          _selectedFiles = [];
+        } catch {
+          showToast('Item salvo, mas houve erro ao enviar as fotos.', 'error');
+          return { ...result, photoUploadSuccess: false };
+        }
+      }
+
       showToast(result.message || (isEdit ? 'Item atualizado com sucesso.' : 'Item cadastrado com sucesso.'), 'success');
       window.location.hash = '#/inventory';
       return result;

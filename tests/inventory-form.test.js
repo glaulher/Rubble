@@ -20,8 +20,13 @@ globalThis.escapeHtml = function (str) {
     .replace(/'/g, "&#039;");
 };
 
+globalThis.confirmDelete = async function () {
+  return true;
+};
+
 function loadFormController() {
   toastCalls = [];
+  evalModule("../public/js/utils/image-upload.js", "");
   evalModule("../public/js/inventory/form.js", "");
 }
 
@@ -122,6 +127,27 @@ describe("Inventory Form — View (app/Views/inventory/form.html)", function () 
     expect(btnSubmit.className).toContain("bg-blue-300");
     expect(btnSubmit.className).toContain("text-blue-800");
     expect(btnSubmit.className).not.toContain("shadow-lg");
+  });
+
+  it("contains photo attachment dropzone, hidden file input, preview and counter", function () {
+    var dropzone = document.getElementById("inventoryPhotoDropzone");
+    var input = document.getElementById("inventoryPhotoInput");
+    var preview = document.getElementById("inventoryPhotoPreview");
+    var existing = document.getElementById("inventoryExistingPhotos");
+    var count = document.getElementById("inventoryPhotoCount");
+    var errEl = document.getElementById("inventoryPhotoError");
+
+    expect(dropzone).not.toBeNull();
+    expect(input).not.toBeNull();
+    expect(input.type).toBe("file");
+    expect(input.multiple).toBe(true);
+    expect(input.classList.contains("hidden")).toBe(true);
+    expect(preview).not.toBeNull();
+    expect(existing).not.toBeNull();
+    expect(count).not.toBeNull();
+    expect(count.textContent).toContain("0/10");
+    expect(errEl).not.toBeNull();
+    expect(errEl.classList.contains("hidden")).toBe(true);
   });
 });
 
@@ -584,6 +610,61 @@ describe("Inventory Form — Controller & Logic (public/js/inventory/form.js)", 
       expect(toastCalls.length).toBe(1);
       expect(toastCalls[0].type).toBe("error");
       expect(toastCalls[0].msg).toContain("Erro ao salvar item");
+    });
+
+    it("uploads selected photos after creating an item", async function () {
+      document.getElementById("inventoryId").value = "";
+
+      var calls = [];
+      globalThis.fetch = async function (url, opts) {
+        calls.push({ url, opts });
+        if (url.includes("action=upload-photos")) {
+          return {
+            json: async () => ({
+              success: true,
+              message: "Fotos anexadas com sucesso.",
+              data: { fotos: ["INV_99_foto1.jpg"] },
+            }),
+          };
+        }
+        return {
+          json: async () => ({
+            success: true,
+            message: "Item cadastrado com sucesso.",
+            data: { id: 99 },
+          }),
+        };
+      };
+
+      const fakeFile = new File(["imgdata"], "ferramenta.jpg", { type: "image/jpeg" });
+      await globalThis.handleInventoryFilesSelected([fakeFile]);
+
+      expect(document.getElementById("inventoryPhotoCount").textContent).toContain("1/10");
+
+      var res = await globalThis.saveInventoryForm({ preventDefault: () => {} });
+      expect(res.success).toBe(true);
+      expect(calls.length).toBe(2);
+      expect(calls[0].opts.method).toBe("POST");
+      expect(calls[1].url).toContain("action=upload-photos");
+      expect(calls[1].opts.method).toBe("POST");
+      expect(calls[1].opts.body instanceof FormData).toBe(true);
+      expect(window.location.hash).toBe("#/inventory");
+    });
+
+    it("rejects non-image files and files larger than 500 KB in photo dropzone", async function () {
+      await globalThis.handleInventoryFilesSelected([
+        new File(["text"], "documento.pdf", { type: "application/pdf" }),
+      ]);
+      var errEl = document.getElementById("inventoryPhotoError");
+      expect(errEl.classList.contains("hidden")).toBe(false);
+      expect(errEl.textContent).toContain("imagem aceita");
+
+      const bigBytes = new Uint8Array(501 * 1024);
+      await globalThis.handleInventoryFilesSelected([
+        new File([bigBytes], "pesada.jpg", { type: "image/jpeg" }),
+      ]);
+      expect(errEl.classList.contains("hidden")).toBe(false);
+      expect(errEl.textContent).toContain("500 KB");
     });
   });
 });

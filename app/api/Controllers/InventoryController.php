@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Api\Controllers;
 
 use App\Api\Services\InventoryService;
+use App\Api\Helpers\ImageStorageHelper;
 use App\Api\Helpers\Response;
 use App\Api\Helpers\Request;
 
@@ -21,7 +22,9 @@ class InventoryController
         $action = $_GET['action'] ?? null;
 
         if ($method === 'GET') {
-            if ($action === 'get' || (isset($_GET['id']) && $action !== 'technicians' && $action !== 'export-csv')) {
+            if ($action === 'photo') {
+                $this->photo();
+            } elseif ($action === 'get' || (isset($_GET['id']) && $action !== 'technicians' && $action !== 'export-csv')) {
                 $this->get();
             } elseif ($action === 'technicians') {
                 $this->technicians();
@@ -31,11 +34,19 @@ class InventoryController
                 $this->list();
             }
         } elseif ($method === 'POST') {
-            $this->create($user);
+            if ($action === 'upload-photos') {
+                $this->uploadPhotos();
+            } else {
+                $this->create($user);
+            }
         } elseif ($method === 'PUT') {
             $this->update();
         } elseif ($method === 'DELETE') {
-            $this->delete();
+            if ($action === 'delete-photo') {
+                $this->deletePhoto();
+            } else {
+                $this->delete();
+            }
         } else {
             Response::json(['success' => false, 'message' => 'Método não permitido.'], 405);
         }
@@ -118,5 +129,57 @@ class InventoryController
         }
         $res = $this->service->delete($id);
         Response::json($res, $res['success'] ? 200 : 400);
+    }
+
+    public function uploadPhotos(): void
+    {
+        $id = (int) ($_POST['id'] ?? $_GET['id'] ?? 0);
+        $files = ImageStorageHelper::extractUploadedFiles('fotos');
+        $res = $this->service->uploadPhotos($id, $files);
+        Response::json($res, $res['success'] ? 200 : 400);
+    }
+
+    public function deletePhoto(): void
+    {
+        $id = (int) ($_GET['id'] ?? 0);
+        $file = (string) ($_GET['file'] ?? '');
+        if ($id <= 0 || $file === '') {
+            try {
+                $body = Request::getBody();
+                if ($id <= 0) {
+                    $id = (int) ($body['id'] ?? 0);
+                }
+                if ($file === '') {
+                    $file = (string) ($body['file'] ?? '');
+                }
+            } catch (\Throwable) {
+            }
+        }
+        $res = $this->service->deletePhoto($id, $file);
+        Response::json($res, $res['success'] ? 200 : 400);
+    }
+
+    public function photo(): void
+    {
+        $id = (int) ($_GET['id'] ?? 0);
+        $file = (string) ($_GET['file'] ?? '');
+        $path = $this->service->getPhotoPath($id, $file);
+
+        if ($path === null) {
+            Response::json(['success' => false, 'message' => 'Foto não encontrada.'], 404);
+            return;
+        }
+
+        if (Response::$exitEnabled && ob_get_level()) {
+            ob_end_clean();
+        }
+
+        header('Content-Type: ' . ImageStorageHelper::getMimeTypeForPath($path));
+        header('Content-Length: ' . (string) filesize($path));
+        header('Cache-Control: private, max-age=3600');
+        readfile($path);
+        if (Response::$exitEnabled) {
+            exit;
+        }
     }
 }

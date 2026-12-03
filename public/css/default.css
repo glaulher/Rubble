@@ -694,3 +694,27 @@ button:disabled { cursor: not-allowed; }
   background-color: #334155 !important;
 }
 
+/* Inventory Photo Dropzone & Modal (dark mode) */
+.dark #inventoryPhotoDropzone {
+  background-color: #151924 !important;
+  border-color: #3b4459 !important;
+}
+.dark #inventoryPhotoDropzone:hover {
+  border-color: #38bdf8 !important;
+  background-color: rgba(14, 116, 144, 0.15) !important;
+}
+.dark #inventoryPhotoPreview span.bg-slate-100 {
+  background-color: #1e2536 !important;
+  border-color: #3b4459 !important;
+  color: #cbd5e1 !important;
+}
+.dark #inventoryPhotosModal > div,
+.dark #inventoryPhotosGrid {
+  background-color: #1a1f2e !important;
+  border-color: #3b4459 !important;
+}
+.dark #inventoryPhotosGrid > div {
+  background-color: #151924 !important;
+  border-color: #3b4459 !important;
+}
+

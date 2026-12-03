@@ -546,4 +546,67 @@ class InventoryControllerTest extends TestCase
         $this->assertCount(1, $json['data']);
         $this->assertEquals('Fiat Strada', $json['data'][0]['material_nome']);
     }
+
+    public function testUploadPhotosActionDelegatesToService(): void
+    {
+        $_GET['action'] = 'upload-photos';
+        $_GET['id'] = '15';
+        $_POST['id'] = '15';
+        $_FILES['fotos'] = [
+            'name' => ['foto1.jpg'],
+            'tmp_name' => ['/tmp/php123'],
+            'size' => [2048],
+            'type' => ['image/jpeg'],
+            'error' => [UPLOAD_ERR_OK],
+        ];
+
+        $service = $this->createMockService();
+        $service->expects($this->once())
+            ->method('uploadPhotos')
+            ->with(15, $this->callback(fn($files) => count($files) === 1 && $files[0]['name'] === 'foto1.jpg'))
+            ->willReturn([
+                'success' => true,
+                'message' => 'Fotos enviadas com sucesso.',
+                'data' => ['fotos' => ['INV_15_foto1.jpg']],
+            ]);
+
+        $controller = new InventoryController($service);
+
+        ob_start();
+        $controller->handle('POST');
+        $output = ob_get_clean();
+
+        $json = json_decode($output, true);
+        $this->assertTrue($json['success']);
+        $this->assertSame(['INV_15_foto1.jpg'], $json['data']['fotos']);
+        $this->assertSame(200, http_response_code());
+        unset($_FILES['fotos'], $_POST['id']);
+    }
+
+    public function testDeletePhotoActionDelegatesToService(): void
+    {
+        $_GET['action'] = 'delete-photo';
+        $_GET['id'] = '15';
+        $_GET['file'] = 'INV_15_foto1.jpg';
+
+        $service = $this->createMockService();
+        $service->expects($this->once())
+            ->method('deletePhoto')
+            ->with(15, 'INV_15_foto1.jpg')
+            ->willReturn([
+                'success' => true,
+                'message' => 'Foto removida com sucesso.',
+                'data' => ['fotos' => []],
+            ]);
+
+        $controller = new InventoryController($service);
+
+        ob_start();
+        $controller->handle('DELETE');
+        $output = ob_get_clean();
+
+        $json = json_decode($output, true);
+        $this->assertTrue($json['success']);
+        $this->assertSame(200, http_response_code());
+    }
 }

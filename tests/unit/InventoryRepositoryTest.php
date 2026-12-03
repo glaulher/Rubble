@@ -279,4 +279,33 @@ class InventoryRepositoryTest extends TestCase
         $count = $this->repo->count(['search' => $injection]);
         $this->assertIsInt($count);
     }
+
+    public function testUpdateFotosAndTransferPreservesFotos(): void
+    {
+        $id = $this->repo->create([
+            'categoria' => 'ferramenta',
+            'tecnico_nome' => 'Mauro',
+            'material_nome' => 'Furadeira',
+            'modelo' => 'GSB 13',
+            'serial' => 'SN-PHOTO-' . uniqid(),
+            'data_retirada' => '2026-10-01',
+            'data_devolucao' => null,
+            'observacoes' => 'Com fotos',
+        ], 1);
+
+        $this->assertGreaterThan(0, $id);
+        $ok = $this->repo->updateFotos($id, ['INV_test_1.jpg', 'INV_test_2.png']);
+        $this->assertTrue($ok);
+
+        $found = $this->repo->findById($id);
+        $this->assertSame(['INV_test_1.jpg', 'INV_test_2.png'], $found->fotos);
+        $this->assertSame(1, $this->repo->countPhotoReferences('INV_test_1.jpg'));
+
+        $clonedId = $this->repo->transferAndCloneItem($id, 'Raphael', 'TR-2026-9999', 1);
+        $this->assertNotNull($clonedId);
+
+        $cloned = $this->repo->findById($clonedId);
+        $this->assertSame(['INV_test_1.jpg', 'INV_test_2.png'], $cloned->fotos);
+        $this->assertSame(2, $this->repo->countPhotoReferences('INV_test_1.jpg'));
+    }
 }

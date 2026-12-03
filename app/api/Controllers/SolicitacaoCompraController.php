@@ -299,37 +299,6 @@ class SolicitacaoCompraController
 
     private function extractUploadedFiles(string $fieldName): array
     {
-        $files = $_FILES[$fieldName] ?? [];
-        if (empty($files) || empty($files['name'])) {
-            return [];
-        }
-
-        $result = [];
-        if (is_array($files['name'])) {
-            $count = count($files['name']);
-            for ($i = 0; $i < $count; $i++) {
-                if (($files['error'][$i] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
-                    continue;
-                }
-                $result[] = [
-                    'name'     => $files['name'][$i],
-                    'tmp_name' => $files['tmp_name'][$i],
-                    'size'     => $files['size'][$i],
-                    'type'     => $files['type'][$i],
-                    'error'    => $files['error'][$i],
-                ];
-            }
-        } else {
-            if (($files['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
-                $result[] = [
-                    'name'     => $files['name'],
-                    'tmp_name' => $files['tmp_name'],
-                    'size'     => $files['size'],
-                    'type'     => $files['type'],
-                    'error'    => $files['error'],
-                ];
-            }
-        }
-        return $result;
+        return \App\Api\Helpers\ImageStorageHelper::extractUploadedFiles($fieldName);
     }
 }

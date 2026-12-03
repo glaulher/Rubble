@@ -13,7 +13,7 @@ import { initPriceForm } from '/public/js/equipment-prices/form.js';
 import { initPriceList } from '/public/js/equipment-prices/list.js';
 import { initPreventiveCycle } from '/public/js/preventive-cycle/list.js?v=19';
 import { initScm } from '/public/js/scm/scm-list.js';
-import { initSc } from '/public/js/sc/list.js?v=11';
+import { initSc } from '/public/js/sc/list.js?v=12';
 import { initEstoqueList } from '/public/js/estoque/list.js';
 import { initPlannedActivity } from '/public/js/planned-activity/list.js';
 import { initPlannedSummary } from '/public/js/planned-activity/summary.js';
@@ -23,16 +23,16 @@ import { initFilters } from '/public/js/filter-exchanges/list.js';
 import { initPdfAudit } from '/public/js/pdf-audit/audit.js';
 import { initEquipamentDashboard } from '/public/js/equipment/dashboard.js';
 import { initPreventivaDashboard } from '/public/js/preventiva/dashboard.js';
-import { initInventoryList } from '/public/js/inventory/list.js?v=32';
-import { loadInventoryForm } from '/public/js/inventory/form.js?v=32';
+import { initInventoryList } from '/public/js/inventory/list.js?v=33';
+import { loadInventoryForm } from '/public/js/inventory/form.js?v=33';
 import { initAdminAudit } from '/public/js/admin/audit.js';
 import { initPreditivaParse } from '/public/js/preditiva-parse/preditiva-parse.js';
 import { initDiarioList } from '/public/js/diario/list.js?v=69';
 import { initTeams } from '/public/js/teams/list.js';
-import { initPublicSign } from '/public/js/termo/public-sign.js?v=32';
+import { initPublicSign } from '/public/js/termo/public-sign.js?v=33';
 import { initHoras } from '/public/js/horas/horas-ui.js?v=70';
 
-const VIEW_VERSION = 71;
+const VIEW_VERSION = 72;
 
 export async function loadPage(url) {
   try {

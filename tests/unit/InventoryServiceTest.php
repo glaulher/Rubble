@@ -383,4 +383,136 @@ class InventoryServiceTest extends TestCase
         $this->assertTrue($result['success']);
         $this->assertSame($techs, $result['data']);
     }
+
+    // --- Photo upload / delete / view tests ---
+
+    public function testUploadPhotosSavesValidImagesToDirectory(): void
+    {
+        $tmpDir = sys_get_temp_dir() . '/inv_photos_test_' . uniqid();
+        @mkdir($tmpDir, 0775, true);
+
+        $tmpFile = tempnam(sys_get_temp_dir(), 'inv_img_');
+        file_put_contents($tmpFile, str_repeat('a', 1024));
+
+        $existing = new InventoryItem([
+            'id' => 15,
+            'tecnico_nome' => 'Carlos',
+            'material_nome' => 'Furadeira',
+            'modelo' => 'GSB',
+            'serial' => 'SN-1',
+            'data_retirada' => '2026-10-01',
+            'fotos' => ['INV_15_old.jpg'],
+        ]);
+
+        $mockRepo = $this->createMockRepo();
+        $mockRepo->expects($this->once())
+            ->method('findById')
+            ->with(15)
+            ->willReturn($existing);
+
+        $mockRepo->expects($this->once())
+            ->method('updateFotos')
+            ->with(15, $this->callback(fn($fotos) => count($fotos) === 2 && $fotos[0] === 'INV_15_old.jpg' && str_starts_with($fotos[1], 'INV_15_')))
+            ->willReturn(true);
+
+        $service = new InventoryService($mockRepo, $tmpDir);
+        $result = $service->uploadPhotos(15, [
+            [
+                'name' => 'equipamento.jpg',
+                'tmp_name' => $tmpFile,
+                'size' => 1024,
+                'type' => 'image/jpeg',
+                'error' => UPLOAD_ERR_OK,
+            ],
+        ]);
+
+        $this->assertTrue($result['success']);
+        $this->assertCount(2, $result['data']['fotos']);
+        $savedFile = $tmpDir . '/' . $result['data']['fotos'][1];
+        $this->assertFileExists($savedFile);
+
+        @unlink($savedFile);
+        @unlink($tmpFile);
+        @rmdir($tmpDir);
+    }
+
+    public function testUploadPhotosRejectsExceedingMaxTenTotal(): void
+    {
+        $existing = new InventoryItem([
+            'id' => 15,
+            'fotos' => array_map(fn($i) => "INV_15_{$i}.jpg", range(1, 9)),
+        ]);
+
+        $mockRepo = $this->createMockRepo();
+        $mockRepo->expects($this->once())->method('findById')->with(15)->willReturn($existing);
+
+        $service = new InventoryService($mockRepo, sys_get_temp_dir());
+        $result = $service->uploadPhotos(15, [
+            ['name' => 'a.jpg', 'tmp_name' => '/tmp/x', 'size' => 100, 'type' => 'image/jpeg', 'error' => UPLOAD_ERR_OK],
+            ['name' => 'b.jpg', 'tmp_name' => '/tmp/y', 'size' => 100, 'type' => 'image/jpeg', 'error' => UPLOAD_ERR_OK],
+        ]);
+
+        $this->assertFalse($result['success']);
+        $this->assertStringContainsString('10', $result['message']);
+    }
+
+    public function testUploadPhotosRejectsOversizedPhotoOver500Kb(): void
+    {
+        $existing = new InventoryItem(['id' => 15, 'fotos' => []]);
+        $mockRepo = $this->createMockRepo();
+        $mockRepo->expects($this->once())->method('findById')->with(15)->willReturn($existing);
+
+        $service = new InventoryService($mockRepo, sys_get_temp_dir());
+        $result = $service->uploadPhotos(15, [
+            ['name' => 'huge.jpg', 'tmp_name' => '/tmp/x', 'size' => 512001, 'type' => 'image/jpeg', 'error' => UPLOAD_ERR_OK],
+        ]);
+
+        $this->assertFalse($result['success']);
+        $this->assertStringContainsString('500 KB', $result['message']);
+    }
+
+    public function testDeletePhotoRemovesReferenceAndUnlinksUnusedFile(): void
+    {
+        $tmpDir = sys_get_temp_dir() . '/inv_del_test_' . uniqid();
+        @mkdir($tmpDir, 0775, true);
+        $filePath = $tmpDir . '/INV_20_test.jpg';
+        file_put_contents($filePath, 'dummy');
+
+        $existing = new InventoryItem([
+            'id' => 20,
+            'fotos' => ['INV_20_test.jpg', 'INV_20_keep.png'],
+        ]);
+
+        $mockRepo = $this->createMockRepo();
+        $mockRepo->expects($this->once())->method('findById')->with(20)->willReturn($existing);
+        $mockRepo->expects($this->once())->method('updateFotos')->with(20, ['INV_20_keep.png'])->willReturn(true);
+        $mockRepo->expects($this->once())->method('countPhotoReferences')->with('INV_20_test.jpg')->willReturn(0);
+
+        $service = new InventoryService($mockRepo, $tmpDir);
+        $result = $service->deletePhoto(20, 'INV_20_test.jpg');
+
+        $this->assertTrue($result['success']);
+        $this->assertSame(['INV_20_keep.png'], $result['data']['fotos']);
+        $this->assertFileDoesNotExist($filePath);
+        @rmdir($tmpDir);
+    }
+
+    public function testGetPhotoPathPreventsTraversalAndReturnsValidFile(): void
+    {
+        $tmpDir = sys_get_temp_dir() . '/inv_get_test_' . uniqid();
+        @mkdir($tmpDir, 0775, true);
+        $filePath = $tmpDir . '/INV_21_ok.jpg';
+        file_put_contents($filePath, 'img');
+
+        $existing = new InventoryItem(['id' => 21, 'fotos' => ['INV_21_ok.jpg']]);
+        $mockRepo = $this->createMockRepo();
+        $mockRepo->method('findById')->with(21)->willReturn($existing);
+
+        $service = new InventoryService($mockRepo, $tmpDir);
+        $this->assertSame($filePath, $service->getPhotoPath(21, 'INV_21_ok.jpg'));
+        $this->assertNull($service->getPhotoPath(21, '../../etc/passwd'));
+
+        @unlink($filePath);
+        @rmdir($tmpDir);
+    }
 }

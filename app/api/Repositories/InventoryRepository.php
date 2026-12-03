@@ -162,8 +162,8 @@ class InventoryRepository extends BaseRepository
     public function create(array $data, ?int $userId): int
     {
         $stmt = $this->conn->prepare(
-            'INSERT INTO inventario (categoria, tecnico_nome, material_nome, modelo, serial, data_retirada, data_devolucao, status, observacoes, created_by)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO inventario (categoria, tecnico_nome, material_nome, modelo, serial, data_retirada, data_devolucao, status, observacoes, fotos, created_by)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         if (!$stmt) {
             return 0;
@@ -178,8 +178,11 @@ class InventoryRepository extends BaseRepository
         $devolucao = !empty($data['data_devolucao']) ? $data['data_devolucao'] : null;
         $status = $devolucao ? 'devolvido' : 'em_posse';
         $obs = !empty($data['observacoes']) ? $data['observacoes'] : null;
+        $fotosJson = (!empty($data['fotos']) && is_array($data['fotos']))
+            ? json_encode(array_values($data['fotos']))
+            : null;
 
-        $stmt->bind_param('sssssssssi', $categoria, $tecnico, $material, $modelo, $serial, $retirada, $devolucao, $status, $obs, $userId);
+        $stmt->bind_param('ssssssssssi', $categoria, $tecnico, $material, $modelo, $serial, $retirada, $devolucao, $status, $obs, $fotosJson, $userId);
         $stmt->execute();
         $newId = (int)$stmt->insert_id;
         $stmt->close();
@@ -188,9 +191,12 @@ class InventoryRepository extends BaseRepository
 
     public function update(int $id, array $data): bool
     {
-        $stmt = $this->conn->prepare(
-            'UPDATE inventario SET categoria = ?, tecnico_nome = ?, material_nome = ?, modelo = ?, serial = ?, data_retirada = ?, data_devolucao = ?, status = ?, observacoes = ? WHERE id = ?'
-        );
+        $hasFotos = array_key_exists('fotos', $data);
+        $sql = $hasFotos
+            ? 'UPDATE inventario SET categoria = ?, tecnico_nome = ?, material_nome = ?, modelo = ?, serial = ?, data_retirada = ?, data_devolucao = ?, status = ?, observacoes = ?, fotos = ? WHERE id = ?'
+            : 'UPDATE inventario SET categoria = ?, tecnico_nome = ?, material_nome = ?, modelo = ?, serial = ?, data_retirada = ?, data_devolucao = ?, status = ?, observacoes = ? WHERE id = ?';
+
+        $stmt = $this->conn->prepare($sql);
         if (!$stmt) {
             return false;
         }
@@ -205,10 +211,39 @@ class InventoryRepository extends BaseRepository
         $status = $devolucao ? 'devolvido' : 'em_posse';
         $obs = !empty($data['observacoes']) ? $data['observacoes'] : null;
 
-        $stmt->bind_param('sssssssssi', $categoria, $tecnico, $material, $modelo, $serial, $retirada, $devolucao, $status, $obs, $id);
+        if ($hasFotos) {
+            $fotosJson = (!empty($data['fotos']) && is_array($data['fotos']))
+                ? json_encode(array_values($data['fotos']))
+                : null;
+            $stmt->bind_param('ssssssssssi', $categoria, $tecnico, $material, $modelo, $serial, $retirada, $devolucao, $status, $obs, $fotosJson, $id);
+        } else {
+            $stmt->bind_param('sssssssssi', $categoria, $tecnico, $material, $modelo, $serial, $retirada, $devolucao, $status, $obs, $id);
+        }
+
         $success = $stmt->execute();
         $stmt->close();
         return $success;
+    }
+
+    public function updateFotos(int $id, array $fotos): bool
+    {
+        $stmt = $this->safePrepare('UPDATE inventario SET fotos = ? WHERE id = ?');
+        $fotosJson = !empty($fotos) ? json_encode(array_values($fotos)) : null;
+        $stmt->bind_param('si', $fotosJson, $id);
+        $res = $stmt->execute();
+        $stmt->close();
+        return $res;
+    }
+
+    public function countPhotoReferences(string $filename): int
+    {
+        $stmt = $this->safePrepare('SELECT COUNT(*) as total FROM inventario WHERE fotos LIKE ?');
+        $like = '%' . $filename . '%';
+        $stmt->bind_param('s', $like);
+        $stmt->execute();
+        $res = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+        return (int) ($res['total'] ?? 0);
     }
 
     public function transferAndCloneItem(int $oldId, string $novoTecnico, string $termoRef, ?int $userId = null): ?int
@@ -239,8 +274,8 @@ class InventoryRepository extends BaseRepository
         // 2. Abrir nova linha: dados clonados, novo técnico, data_retirada = hoje, status = 'em_posse'
         $stmtNew = $this->conn->prepare(
             "INSERT INTO inventario 
-             (categoria, tecnico_nome, material_nome, modelo, serial, data_retirada, data_devolucao, status, observacoes, created_by)
-             VALUES (?, ?, ?, ?, ?, ?, NULL, 'em_posse', ?, ?)"
+             (categoria, tecnico_nome, material_nome, modelo, serial, data_retirada, data_devolucao, status, observacoes, fotos, created_by)
+             VALUES (?, ?, ?, ?, ?, ?, NULL, 'em_posse', ?, ?, ?)"
         );
         if (!$stmtNew) {
             return null;
@@ -250,9 +285,10 @@ class InventoryRepository extends BaseRepository
         $materialNome = $oldItem->materialNome;
         $modelo = $oldItem->modelo;
         $serial = $oldItem->serial;
+        $fotosJson = !empty($oldItem->fotos) ? json_encode(array_values($oldItem->fotos)) : null;
         $createdBy = $userId ?? $oldItem->createdBy;
 
-        $stmtNew->bind_param('sssssssi', $categoria, $novoTecnico, $materialNome, $modelo, $serial, $today, $noteNew, $createdBy);
+        $stmtNew->bind_param('ssssssssi', $categoria, $novoTecnico, $materialNome, $modelo, $serial, $today, $noteNew, $fotosJson, $createdBy);
         $stmtNew->execute();
         $newId = (int) $stmtNew->insert_id;
         $stmtNew->close();

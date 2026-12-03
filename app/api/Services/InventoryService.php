@@ -4,16 +4,20 @@ declare(strict_types=1);
 
 namespace App\Api\Services;
 
+use App\Api\Helpers\ImageStorageHelper;
 use App\Api\Repositories\InventoryRepository;
+use App\Api\Repositories\SolicitacaoCompraRepository;
 
 class InventoryService
 {
     private InventoryRepository $repository;
+    private string $imageDir;
     private const ALLOWED_CATEGORIES = ['veiculo', 'ferramenta', 'material', 'celular_ti', 'equipamento', 'outros'];
 
-    public function __construct(InventoryRepository $repository)
+    public function __construct(InventoryRepository $repository, ?string $imageDir = null)
     {
         $this->repository = $repository;
+        $this->imageDir = $imageDir ?? SolicitacaoCompraRepository::IMAGE_DIR;
     }
 
     public function list(array $filters, int $limit, int $offset): array
@@ -81,9 +85,122 @@ class InventoryService
         }
 
         $success = $this->repository->delete($id);
-        return $success
-            ? ['success' => true, 'message' => 'Item excluído com sucesso.']
-            : ['success' => false, 'message' => 'Erro ao excluir item.'];
+        if ($success) {
+            foreach ($existing->fotos as $filename) {
+                $this->unlinkPhotoIfUnused($filename);
+            }
+            return ['success' => true, 'message' => 'Item excluído com sucesso.'];
+        }
+
+        return ['success' => false, 'message' => 'Erro ao excluir item.'];
+    }
+
+    public function uploadPhotos(int $id, array $files): array
+    {
+        if ($id <= 0) {
+            return ['success' => false, 'message' => 'ID do item inválido.'];
+        }
+
+        $existing = $this->repository->findById($id);
+        if (!$existing) {
+            return ['success' => false, 'message' => 'Item de inventário não encontrado.'];
+        }
+
+        if (empty($files)) {
+            return ['success' => false, 'message' => 'Nenhuma foto enviada.'];
+        }
+
+        try {
+            ImageStorageHelper::validatePhotos($files, count($existing->fotos));
+            $savedPaths = ImageStorageHelper::savePhotos('INV_' . $id, $files, $this->imageDir);
+        } catch (\InvalidArgumentException $e) {
+            return ['success' => false, 'message' => $e->getMessage()];
+        } catch (\RuntimeException $e) {
+            return ['success' => false, 'message' => $e->getMessage()];
+        }
+
+        $newFilenames = array_map('basename', $savedPaths);
+        $merged = array_values(array_merge($existing->fotos, $newFilenames));
+
+        $updated = $this->repository->updateFotos($id, $merged);
+        if (!$updated) {
+            foreach ($savedPaths as $path) {
+                if (file_exists($path)) {
+                    @unlink($path);
+                }
+            }
+            return ['success' => false, 'message' => 'Erro ao vincular fotos ao item de inventário.'];
+        }
+
+        return [
+            'success' => true,
+            'message' => 'Fotos anexadas com sucesso.',
+            'data' => ['fotos' => $merged],
+        ];
+    }
+
+    public function deletePhoto(int $id, string $filename): array
+    {
+        $safeName = basename(trim($filename));
+        if ($id <= 0 || $safeName === '' || $safeName !== trim($filename)) {
+            return ['success' => false, 'message' => 'Parâmetros inválidos para remoção da foto.'];
+        }
+
+        $existing = $this->repository->findById($id);
+        if (!$existing) {
+            return ['success' => false, 'message' => 'Item de inventário não encontrado.'];
+        }
+
+        if (!in_array($safeName, $existing->fotos, true)) {
+            return ['success' => false, 'message' => 'Foto não encontrada neste item.'];
+        }
+
+        $remaining = array_values(array_filter(
+            $existing->fotos,
+            static fn (string $f) => $f !== $safeName
+        ));
+
+        if (!$this->repository->updateFotos($id, $remaining)) {
+            return ['success' => false, 'message' => 'Erro ao remover foto do item.'];
+        }
+
+        $this->unlinkPhotoIfUnused($safeName);
+
+        return [
+            'success' => true,
+            'message' => 'Foto removida com sucesso.',
+            'data' => ['fotos' => $remaining],
+        ];
+    }
+
+    public function getPhotoPath(int $id, string $filename): ?string
+    {
+        $safeName = basename(trim($filename));
+        if ($id <= 0 || $safeName === '' || $safeName !== trim($filename)) {
+            return null;
+        }
+
+        $existing = $this->repository->findById($id);
+        if (!$existing || !in_array($safeName, $existing->fotos, true)) {
+            return null;
+        }
+
+        $path = rtrim($this->imageDir, '/\\') . '/' . $safeName;
+        return is_file($path) ? $path : null;
+    }
+
+    private function unlinkPhotoIfUnused(string $filename): void
+    {
+        $safeName = basename($filename);
+        if ($safeName === '') {
+            return;
+        }
+        if ($this->repository->countPhotoReferences($safeName) === 0) {
+            $path = rtrim($this->imageDir, '/\\') . '/' . $safeName;
+            if (is_file($path)) {
+                @unlink($path);
+            }
+        }
     }
 
     public function getTechnicians(): array

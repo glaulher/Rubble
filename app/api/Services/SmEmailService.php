@@ -2,25 +2,13 @@
 
 namespace App\Api\Services;
 
+use App\Api\Helpers\ImageStorageHelper;
 use App\Api\Helpers\MailerFactory;
 use App\Api\Repositories\PvRepository;
-use App\Api\Repositories\SolicitacaoCompraRepository;
 use App\Config\Env;
 
 class SmEmailService
 {
-    private const MAX_PHOTOS     = 10;
-    private const MAX_PHOTO_SIZE = 512000; // 500 KB
-    private const ALLOWED_TYPES  = [
-        'image/jpeg',
-        'image/jpg',
-        'image/png',
-        'image/webp',
-        'image/pjpeg',
-        'image/x-png',
-        'image/jfif',
-    ];
-    private const ALLOWED_EXTS   = ['jpg', 'jpeg', 'png', 'webp'];
 
     public function buildSubject(array $sc, bool $isBatch = false, array $allScs = []): string
     {
@@ -106,83 +94,12 @@ class SmEmailService
 
     public function validatePhotos(array $files): void
     {
-        if (count($files) > self::MAX_PHOTOS) {
-            throw new \InvalidArgumentException('Máximo de ' . self::MAX_PHOTOS . ' fotos por envio.');
-        }
-
-        foreach ($files as $file) {
-            $name  = $file['name'] ?? 'foto';
-            $error = $file['error'] ?? UPLOAD_ERR_NO_FILE;
-
-            if ($error !== UPLOAD_ERR_OK) {
-                if ($error === UPLOAD_ERR_INI_SIZE || $error === UPLOAD_ERR_FORM_SIZE) {
-                    throw new \InvalidArgumentException("A foto \"{$name}\" excede o limite de tamanho do servidor.");
-                }
-                throw new \InvalidArgumentException("Erro no upload da foto \"{$name}\".");
-            }
-
-            if (($file['size'] ?? 0) > self::MAX_PHOTO_SIZE) {
-                throw new \InvalidArgumentException("A foto \"{$name}\" excede o limite de 500 KB.");
-            }
-
-            $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
-            $type = strtolower($file['type'] ?? '');
-
-            $isAllowedExt  = in_array($ext, self::ALLOWED_EXTS, true);
-            $isAllowedType = in_array($type, self::ALLOWED_TYPES, true);
-
-            if (!$isAllowedExt && !$isAllowedType) {
-                throw new \InvalidArgumentException("O tipo de arquivo \"{$name}\" é inválido. Formatos aceitos: JPG, PNG, WEBP.");
-            }
-        }
+        ImageStorageHelper::validatePhotos($files);
     }
 
     public function savePhotos(string $numeroSm, array $files): array
     {
-        $imageDir = SolicitacaoCompraRepository::IMAGE_DIR;
-        if (!is_dir($imageDir)) {
-            @mkdir($imageDir, 0775, true);
-        }
-        // Fallback para diretório temporário se IMAGE_DIR não existir ou não for gravável
-        if (!is_dir($imageDir) || !is_writable($imageDir)) {
-            $imageDir = sys_get_temp_dir() . '/rubble_images';
-            if (!is_dir($imageDir)) {
-                @mkdir($imageDir, 0775, true);
-            }
-            if (!is_dir($imageDir) || !is_writable($imageDir)) {
-                $imageDir = sys_get_temp_dir();
-            }
-        }
-
-        $saved = [];
-        foreach ($files as $file) {
-            $origName = $file['name'] ?? 'foto.jpg';
-            $ext      = strtolower(pathinfo($origName, PATHINFO_EXTENSION));
-            if (!in_array($ext, self::ALLOWED_EXTS, true)) {
-                $ext = 'jpg';
-            }
-            $cleanBase = preg_replace('/[^a-zA-Z0-9_-]/', '_', pathinfo($origName, PATHINFO_FILENAME));
-            $filename  = 'SM_' . $numeroSm . '_' . time() . '_' . uniqid() . ($cleanBase !== '' ? '_' . $cleanBase : '') . '.' . $ext;
-            $dest      = rtrim($imageDir, '/\\') . '/' . $filename;
-
-            $success = false;
-            $tmpPath = $file['tmp_name'] ?? '';
-
-            if ($tmpPath !== '' && is_uploaded_file($tmpPath)) {
-                $success = @move_uploaded_file($tmpPath, $dest);
-            } elseif ($tmpPath !== '' && file_exists($tmpPath)) {
-                $success = @copy($tmpPath, $dest);
-            }
-
-            if ($success && file_exists($dest)) {
-                $saved[] = $dest;
-            } elseif ($tmpPath !== '' && file_exists($tmpPath)) {
-                $saved[] = $tmpPath;
-            } else {
-                throw new \RuntimeException("Falha ao salvar a foto {$origName}.");
-            }
-        }
-        return $saved;
+        return ImageStorageHelper::savePhotos('SM_' . $numeroSm, $files, null, true);
     }
 
     private function resolvePdfPathsSm(array $sc): array

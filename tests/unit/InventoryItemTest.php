@@ -69,4 +69,22 @@ class InventoryItemTest extends TestCase
         $this->assertSame('devolvido', $item->status);
         $this->assertSame('2026-09-20', $item->dataDevolucao);
     }
+
+    public function testFotosParsingFromJsonStringAndArray(): void
+    {
+        $fromJson = new InventoryItem([
+            'fotos' => '["INV_1_a.jpg","INV_1_b.png"]',
+        ]);
+        $this->assertSame(['INV_1_a.jpg', 'INV_1_b.png'], $fromJson->fotos);
+        $this->assertSame(['INV_1_a.jpg', 'INV_1_b.png'], $fromJson->toArray()['fotos']);
+
+        $fromArray = new InventoryItem([
+            'fotos' => ['INV_2_c.webp', '', null],
+        ]);
+        $this->assertSame(['INV_2_c.webp'], $fromArray->fotos);
+
+        $empty = new InventoryItem([]);
+        $this->assertSame([], $empty->fotos);
+        $this->assertSame([], $empty->toArray()['fotos']);
+    }
 }

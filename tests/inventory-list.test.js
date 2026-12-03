@@ -357,6 +357,40 @@ describe("Inventory List — Controller & Logic (public/js/inventory/list.js)", 
       expect(rows[1].textContent).toContain("30/08/2026");
     });
 
+    it("renders photos action button only when item has fotos", function () {
+      globalThis.inventoryList = [
+        {
+          id: 1,
+          categoria: "ferramenta",
+          material_nome: "Com Foto",
+          modelo: "M1",
+          serial: "S1",
+          tecnico_nome: "Ana",
+          data_retirada: "2026-10-01",
+          status: "em_posse",
+          fotos: ["INV_1_foto.jpg"],
+        },
+        {
+          id: 2,
+          categoria: "ferramenta",
+          material_nome: "Sem Foto",
+          modelo: "M2",
+          serial: "S2",
+          tecnico_nome: "Ana",
+          data_retirada: "2026-10-01",
+          status: "em_posse",
+          fotos: [],
+        },
+      ];
+
+      globalThis.renderInventory();
+
+      var rowWithPhoto = document.querySelector('tr[data-inventory-id="1"]');
+      var rowWithoutPhoto = document.querySelector('tr[data-inventory-id="2"]');
+      expect(rowWithPhoto.querySelector('[data-action="photos"]')).not.toBeNull();
+      expect(rowWithoutPhoto.querySelector('[data-action="photos"]')).toBeNull();
+    });
+
     it("escapes HTML to prevent XSS", function () {
       globalThis.inventoryList = [
         {

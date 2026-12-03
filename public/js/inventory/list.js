@@ -4,7 +4,7 @@ import { escapeHtml, sanitizeCSV } from '/public/js/core/utils.js';
 import { getUser } from '/public/js/core/auth.js';
 import { iconButtonHtml } from '/public/js/components/button.js';
 import { downloadCSV } from '/public/js/utils/csv.js';
-import { openCreateTermoModal, openTermosListModal } from '/public/js/termo/termo-modal.js?v=32';
+import { openCreateTermoModal, openTermosListModal } from '/public/js/termo/termo-modal.js?v=33';
 
 let inventoryList = [];
 let inventorySearch = '';
@@ -144,6 +144,11 @@ export async function initInventoryList() {
       const id = parseInt(btn.dataset.id, 10);
       if (!id) return;
       switch (btn.dataset.action) {
+        case 'photos': {
+          const item = inventoryList.find((it) => it.id === id);
+          if (item) openInventoryPhotosModal(item);
+          break;
+        }
         case 'termo':
           const item = inventoryList.find((it) => it.id === id);
           openCreateTermoModal(item);
@@ -218,6 +223,78 @@ export function editInventoryItem(id) {
   window.location.hash = '#/inventoryForm?id=' + id;
 }
 
+export async function openInventoryPhotosModal(item) {
+  const modalId = 'inventoryPhotosModal';
+  let modal = document.getElementById(modalId);
+  if (modal) modal.remove();
+
+  const fotos = Array.isArray(item?.fotos) ? item.fotos : [];
+  if (!fotos.length) return;
+
+  modal = document.createElement('div');
+  modal.id = modalId;
+  modal.className = 'fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto';
+
+  modal.innerHTML = `
+    <div class="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-3xl overflow-hidden my-8">
+      <div class="bg-gradient-to-r from-sky-700 to-slate-900 px-8 py-5 text-white flex items-center justify-between">
+        <div>
+          <h2 class="text-xl font-light tracking-[0.05em] text-white">Fotos — ${escapeHtml(item.material_nome || 'Item')}</h2>
+          <p class="text-sky-100 mt-0.5 text-xs">${escapeHtml(item.tecnico_nome || '')} &bull; ${escapeHtml(item.serial || '')}</p>
+        </div>
+        <button type="button" id="btnCloseInventoryPhotosModal" class="text-white/70 hover:text-white text-3xl font-light leading-none cursor-pointer">&times;</button>
+      </div>
+      <div id="inventoryPhotosGrid" class="p-6 grid grid-cols-2 sm:grid-cols-3 gap-4 max-h-[70vh] overflow-y-auto bg-white">
+        ${fotos.map((f) => `
+          <div class="aspect-square rounded-2xl border border-slate-200 bg-slate-50 overflow-hidden flex items-center justify-center" data-photo-file="${escapeHtml(f)}">
+            <span class="text-xs text-slate-400">Carregando...</span>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(modal);
+
+  const objectUrls = [];
+  const close = () => {
+    objectUrls.forEach((u) => {
+      try { URL.revokeObjectURL(u); } catch {}
+    });
+    modal.remove();
+  };
+
+  document.getElementById('btnCloseInventoryPhotosModal').onclick = close;
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) close();
+  });
+
+  const grid = document.getElementById('inventoryPhotosGrid');
+  for (const filename of fotos) {
+    const cell = grid.querySelector(`[data-photo-file="${CSS.escape ? CSS.escape(filename) : filename}"]`);
+    if (!cell) continue;
+    try {
+      const resp = await fetch(`/app/api/index.php?route=inventory&action=photo&id=${encodeURIComponent(item.id)}&file=${encodeURIComponent(filename)}`);
+      if (!resp.ok) {
+        cell.innerHTML = '<span class="text-xs text-red-400">Erro ao carregar</span>';
+        continue;
+      }
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      objectUrls.push(url);
+      const img = document.createElement('img');
+      img.src = url;
+      img.alt = filename;
+      img.className = 'w-full h-full object-cover cursor-pointer hover:scale-105 transition-transform';
+      img.addEventListener('click', () => window.open(url, '_blank', 'noopener'));
+      cell.innerHTML = '';
+      cell.appendChild(img);
+    } catch {
+      cell.innerHTML = '<span class="text-xs text-red-400">Erro ao carregar</span>';
+    }
+  }
+}
+
 export function renderInventory() {
   const tbody = document.getElementById('inventoryTableBody');
   const empty = document.getElementById('inventoryEmpty');
@@ -257,8 +334,12 @@ export function renderInventory() {
       const dataRetirada = formatDate(item.data_retirada);
       const dataDevolucao = formatDate(item.data_devolucao);
 
-      let actions =
-        '<div class="flex items-center justify-end gap-2">' +
+      const fotos = Array.isArray(item.fotos) ? item.fotos : [];
+      let actions = '<div class="flex items-center justify-end gap-2">';
+      if (fotos.length > 0) {
+        actions += iconButtonHtml('photos', `Ver fotos (${fotos.length})`, { 'data-action': 'photos', 'data-id': item.id });
+      }
+      actions +=
         iconButtonHtml('termo', 'Emitir Termo de Cautela', { 'data-action': 'termo', 'data-id': item.id }) +
         iconButtonHtml('edit', 'Editar', { 'data-action': 'edit', 'data-id': item.id });
       if (canDelete) {
