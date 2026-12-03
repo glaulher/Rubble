@@ -331,6 +331,15 @@ class TermoRepository extends BaseRepository
         return (int) ($res['total'] ?? 0);
     }
 
+    public function updateItemInventoryId(int $termoItemId, int $inventarioId): bool
+    {
+        $stmt = $this->safePrepare('UPDATE termo_itens SET inventario_id = ? WHERE id = ?');
+        $stmt->bind_param('ii', $inventarioId, $termoItemId);
+        $res = $stmt->execute();
+        $stmt->close();
+        return $res;
+    }
+
     public function delete(int $id): bool
     {
         $stmt = $this->conn->prepare('DELETE FROM termos_responsabilidade WHERE id = ?');

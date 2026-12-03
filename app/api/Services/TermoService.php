@@ -65,7 +65,7 @@ class TermoService
             'observacoes' => !empty($data['observacoes']) ? trim((string) $data['observacoes']) : null,
         ];
 
-        // Sincronizar transferência no inventário para cada item
+        // Vincular item de origem do inventário sem transferir antes da assinatura do link
         $processedItens = [];
         foreach ($itens as $item) {
             $oldInvId = !empty($item['inventario_id']) ? (int) $item['inventario_id'] : null;
@@ -77,15 +77,7 @@ class TermoService
             }
 
             if ($oldInvId) {
-                $newInvId = $this->inventoryRepository->transferAndCloneItem(
-                    $oldInvId,
-                    $tecnicoNome,
-                    $codigo,
-                    $userId
-                );
-                if ($newInvId) {
-                    $item['inventario_id'] = $newInvId;
-                }
+                $item['inventario_id'] = $oldInvId;
             }
             $processedItens[] = $item;
         }
@@ -209,20 +201,39 @@ class TermoService
             ];
         }
 
-        // Sincronizar itens vinculados no inventário
-        $dataRetirada = date('Y-m-d');
+        // Efetivar repasse no inventário apenas após a assinatura do link
         foreach ($termo->itens as $item) {
-            if ($item->inventarioId) {
-                $inv = $this->inventoryRepository->findById((int) $item->inventarioId);
-                if ($inv && $inv->tecnicoNome === $termo->tecnico_nome && str_contains((string) $inv->observacoes, $termo->codigo)) {
-                    continue;
+            $sourceInvId = $item->inventarioId ? (int) $item->inventarioId : null;
+            if (!$sourceInvId && !empty($item->serial)) {
+                $existingActive = $this->inventoryRepository->findActiveBySerial((string) $item->serial);
+                if ($existingActive && !empty($existingActive->id)) {
+                    $sourceInvId = (int) $existingActive->id;
                 }
-                $this->inventoryRepository->transferCustody(
-                    (int) $item->inventarioId,
-                    $termo->tecnico_nome,
-                    $dataRetirada,
-                    $termo->codigo
-                );
+            }
+
+            if (!$sourceInvId) {
+                continue;
+            }
+
+            $inv = $this->inventoryRepository->findById($sourceInvId);
+            if (!$inv) {
+                continue;
+            }
+            if ($inv->tecnicoNome === $termo->tecnico_nome && str_contains((string) $inv->observacoes, $termo->codigo)) {
+                continue;
+            }
+            if ($inv->status !== 'em_posse') {
+                continue;
+            }
+
+            $newInvId = $this->inventoryRepository->transferAndCloneItem(
+                $sourceInvId,
+                $termo->tecnico_nome,
+                $termo->codigo,
+                $termo->emissorId
+            );
+            if ($newInvId && $item->id) {
+                $this->repository->updateItemInventoryId((int) $item->id, $newInvId);
             }
         }
 

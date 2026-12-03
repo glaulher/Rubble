@@ -65,6 +65,15 @@ class TermoE2ECycleTest extends TestCase
         $this->assertNotEmpty($token);
         $this->assertSame(64, strlen($token));
 
+        // 2b. ANTES DA ASSINATURA: item original permanece em_posse e nenhuma nova entrada foi criada
+        $invBeforeSign = $this->invRepo->findById($invId);
+        $this->assertNotNull($invBeforeSign);
+        $this->assertSame('em_posse', $invBeforeSign->status, "Item original deve permanecer em_posse antes da assinatura");
+        $this->assertSame('Engemon', $invBeforeSign->tecnicoNome);
+        $this->assertNull($invBeforeSign->dataDevolucao);
+        $termoAntes = $this->termoRepo->findById($termoId);
+        $this->assertSame($invId, (int) $termoAntes->itens[0]->inventarioId);
+
         // 3. Raphael abre o link no celular (Public View)
         $viewRes = $this->service->getPublicTermo($token);
         $this->assertTrue($viewRes['success']);
@@ -78,11 +87,17 @@ class TermoE2ECycleTest extends TestCase
         $signRes = $this->service->signPublicTermo($token, $fakeSignature, '192.168.1.50', 'Mobile Safari / iOS');
         $this->assertTrue($signRes['success'], "Assinatura deve ser aceita");
 
-        // 5. Verificar se a custódia no inventário foi transferida para o Raphael (novo item clonado)
+        // 5. APÓS A ASSINATURA: item original passa para devolvido e nova entrada é criada para o Raphael
+        $invOriginalApos = $this->invRepo->findById($invId);
+        $this->assertNotNull($invOriginalApos);
+        $this->assertSame('devolvido', $invOriginalApos->status, "Item original deve passar para devolvido apenas após a assinatura");
+        $this->assertSame(date('Y-m-d'), $invOriginalApos->dataDevolucao);
+
         $termoAtualizado = $this->termoRepo->findById($termoId);
         $this->assertNotEmpty($termoAtualizado->itens);
         $novoInvId = (int) $termoAtualizado->itens[0]->inventarioId;
         $this->assertGreaterThan(0, $novoInvId);
+        $this->assertNotSame($invId, $novoInvId, "Assinatura deve criar novo registro no inventário para o recebedor");
 
         $invItem = $this->invRepo->findById($novoInvId);
         $this->assertNotNull($invItem);

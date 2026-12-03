@@ -198,7 +198,7 @@ class TermoServiceTest extends TestCase
         $this->assertStringContainsString('excluído com sucesso', $res['message']);
     }
 
-    public function testCreateTermoTransfersAndClonesActiveInventoryItemWithExplicitId(): void
+    public function testCreateTermoStoresSourceInventoryIdWithoutTransferringBeforeSignature(): void
     {
         $data = [
             'entregue_por' => 'Mauro',
@@ -217,16 +217,14 @@ class TermoServiceTest extends TestCase
             ->method('generateNextCode')
             ->willReturn('TR-2026-0002');
 
-        $this->inventoryRepoMock->expects($this->once())
-            ->method('transferAndCloneItem')
-            ->with(42, 'Raphael', 'TR-2026-0002', 1)
-            ->willReturn(101);
+        $this->inventoryRepoMock->expects($this->never())
+            ->method('transferAndCloneItem');
 
         $this->termoRepoMock->expects($this->once())
             ->method('create')
             ->with(
-                $this->callback(fn($d) => $d['codigo'] === 'TR-2026-0002'),
-                $this->callback(fn($itens) => $itens[0]['inventario_id'] === 101),
+                $this->callback(fn($d) => $d['codigo'] === 'TR-2026-0002' && $d['status'] === 'pendente'),
+                $this->callback(fn($itens) => $itens[0]['inventario_id'] === 42),
                 1
             )
             ->willReturn(2);
@@ -236,7 +234,7 @@ class TermoServiceTest extends TestCase
         $this->assertSame(2, $res['data']['id']);
     }
 
-    public function testCreateTermoTransfersAndClonesActiveInventoryItemMatchedBySerial(): void
+    public function testCreateTermoResolvesSourceInventoryIdBySerialWithoutTransferring(): void
     {
         $data = [
             'entregue_por' => 'Mauro',
@@ -267,22 +265,83 @@ class TermoServiceTest extends TestCase
             ->with('REC-999')
             ->willReturn($existingActiveItem);
 
-        $this->inventoryRepoMock->expects($this->once())
-            ->method('transferAndCloneItem')
-            ->with(77, 'Carlos', 'TR-2026-0003', 1)
-            ->willReturn(102);
+        $this->inventoryRepoMock->expects($this->never())
+            ->method('transferAndCloneItem');
 
         $this->termoRepoMock->expects($this->once())
             ->method('create')
             ->with(
                 $this->anything(),
-                $this->callback(fn($itens) => $itens[0]['inventario_id'] === 102),
+                $this->callback(fn($itens) => $itens[0]['inventario_id'] === 77),
                 1
             )
             ->willReturn(3);
 
         $res = $this->service->createTermo($data, 1);
         $this->assertTrue($res['success']);
+    }
+
+    public function testSignPublicTermoTransfersAndClonesInventoryOnSignature(): void
+    {
+        $token = str_repeat('c', 64);
+        $validPngSig = 'data:image/png;base64,' . base64_encode(str_repeat('PNG_DATA', 20));
+
+        $termo = new TermoResponsabilidade([
+            'id' => 11,
+            'codigo' => 'TR-2026-0011',
+            'emissor_id' => 7,
+            'entregue_por' => 'Mauro',
+            'tecnico_nome' => 'Raphael',
+            'token_assinatura' => $token,
+            'token_expira_em' => date('Y-m-d H:i:s', strtotime('+5 days')),
+            'status' => 'pendente',
+            'itens' => [
+                new TermoItem([
+                    'id' => 15,
+                    'termo_id' => 11,
+                    'inventario_id' => 42,
+                    'material_nome' => 'Bomba de Vácuo',
+                    'serial' => 'BV-01',
+                ]),
+            ],
+        ]);
+
+        $this->termoRepoMock->expects($this->once())
+            ->method('findByToken')
+            ->with($token)
+            ->willReturn($termo);
+
+        $this->termoRepoMock->expects($this->once())
+            ->method('saveSignature')
+            ->with(11, $validPngSig, '127.0.0.1', 'Mozilla/5.0')
+            ->willReturn(true);
+
+        $sourceItem = new InventoryItem([
+            'id' => 42,
+            'tecnico_nome' => 'Mauro',
+            'material_nome' => 'Bomba de Vácuo',
+            'serial' => 'BV-01',
+            'status' => 'em_posse',
+        ]);
+
+        $this->inventoryRepoMock->expects($this->once())
+            ->method('findById')
+            ->with(42)
+            ->willReturn($sourceItem);
+
+        $this->inventoryRepoMock->expects($this->once())
+            ->method('transferAndCloneItem')
+            ->with(42, 'Raphael', 'TR-2026-0011', 7)
+            ->willReturn(105);
+
+        $this->termoRepoMock->expects($this->once())
+            ->method('updateItemInventoryId')
+            ->with(15, 105)
+            ->willReturn(true);
+
+        $res = $this->service->signPublicTermo($token, $validPngSig, '127.0.0.1', 'Mozilla/5.0');
+        $this->assertTrue($res['success']);
+        $this->assertSame(200, $res['code']);
     }
 
     public function testSignPublicTermoSkipsRedundantCustodyTransferIfAlreadyLinked(): void
@@ -330,7 +389,9 @@ class TermoServiceTest extends TestCase
             ->with(200)
             ->willReturn($alreadyUpdatedItem);
 
-        // transferCustody should NOT be called because it's already assigned with that code
+        // transferAndCloneItem/transferCustody should NOT be called because it's already assigned with that code
+        $this->inventoryRepoMock->expects($this->never())
+            ->method('transferAndCloneItem');
         $this->inventoryRepoMock->expects($this->never())
             ->method('transferCustody');
 
