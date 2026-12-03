@@ -198,6 +198,14 @@ describe("Inventory List — Controller & Logic (public/js/inventory/list.js)", 
     toastCalls = [];
     confirmDeleteResult = true;
     window.location.hash = "#/inventory";
+    globalThis.pollingCalls = [];
+    globalThis.PollingManager = {
+      start: function (view, callback, intervalMs) {
+        globalThis.pollingCalls.push({ view, callback, intervalMs });
+      },
+      stop: function () {},
+      stopAll: function () {},
+    };
     globalThis.fetch = async function () {
       return {
         json: async () => ({ success: true, data: [], total: 0 }),
@@ -634,6 +642,60 @@ describe("Inventory List — Controller & Logic (public/js/inventory/list.js)", 
       input.click();
       expect(input.value).toBe("");
       expect(globalThis.inventorySearch).toBe("");
+    });
+  });
+
+  describe("Polling support", function () {
+    it("configures renderFullFn and getFilterHash and starts PollingManager for inventory", async function () {
+      await globalThis.initInventoryList();
+
+      expect(globalThis.pollingCalls.length).toBe(1);
+      expect(globalThis.pollingCalls[0].view).toBe("inventory");
+      expect(globalThis.pollingCalls[0].intervalMs).toBeGreaterThanOrEqual(10000);
+      expect(typeof globalThis.pollingCalls[0].callback).toBe("function");
+
+      expect(_mockScrollInstance).not.toBeNull();
+      expect(typeof _mockScrollInstance._opts.renderFullFn).toBe("function");
+      expect(typeof _mockScrollInstance._opts.getFilterHash).toBe("function");
+
+      var loadCalls = [];
+      _mockScrollInstance.load = function (isPolling) {
+        loadCalls.push(isPolling);
+      };
+
+      globalThis.pollingCalls[0].callback();
+      expect(loadCalls).toEqual([true]);
+    });
+
+    it("skips polling load when inventory table is not in DOM", async function () {
+      await globalThis.initInventoryList();
+
+      var loadCalls = [];
+      _mockScrollInstance.load = function (isPolling) {
+        loadCalls.push(isPolling);
+      };
+
+      document.body.innerHTML = "";
+      globalThis.pollingCalls[0].callback();
+      expect(loadCalls).toEqual([]);
+    });
+
+    it("preserves checked row checkboxes when renderInventory updates during polling", function () {
+      globalThis.inventoryList = [
+        { id: 10, categoria: "ferramenta", material_nome: "Furadeira", modelo: "M1", serial: "S1", tecnico_nome: "Ana", data_retirada: "2026-10-01", status: "em_posse" },
+        { id: 11, categoria: "ferramenta", material_nome: "Multímetro", modelo: "M2", serial: "S2", tecnico_nome: "Ana", data_retirada: "2026-10-01", status: "em_posse" },
+      ];
+      globalThis.renderInventory();
+
+      var cb10 = document.querySelector('.inventory-row-checkbox[value="10"]');
+      cb10.checked = true;
+
+      globalThis.renderInventory();
+
+      var cb10After = document.querySelector('.inventory-row-checkbox[value="10"]');
+      var cb11After = document.querySelector('.inventory-row-checkbox[value="11"]');
+      expect(cb10After.checked).toBe(true);
+      expect(cb11After.checked).toBe(false);
     });
   });
 });

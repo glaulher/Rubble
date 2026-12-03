@@ -1,10 +1,13 @@
 import { createInfiniteScroll } from '/public/js/components/infinite-scroll.js';
+import { PollingManager } from '/public/js/core/polling.js';
 import { showToast, confirmDelete } from '/public/js/core/dom.js';
 import { escapeHtml, sanitizeCSV } from '/public/js/core/utils.js';
 import { getUser } from '/public/js/core/auth.js';
 import { iconButtonHtml } from '/public/js/components/button.js';
 import { downloadCSV } from '/public/js/utils/csv.js';
 import { openCreateTermoModal, openTermosListModal } from '/public/js/termo/termo-modal.js?v=33';
+
+export const INVENTORY_POLLING_INTERVAL = 15000;
 
 let inventoryList = [];
 let inventorySearch = '';
@@ -13,6 +16,7 @@ let inventoryCategory = '';
 let inventoryLimit = 20;
 var _inventoryScroll = null;
 let serverTotalEmPosse = null;
+let _isPollingRequest = false;
 
 export function updateInventoryCounter(total) {
   serverTotalEmPosse = total !== undefined && total !== null ? parseInt(total, 10) : null;
@@ -72,6 +76,8 @@ export async function initInventoryList() {
   inventorySearch = '';
   inventoryStatus = '';
   inventoryCategory = '';
+  serverTotalEmPosse = null;
+  _isPollingRequest = false;
 
   const searchInput = document.getElementById('inventorySearchInput');
   if (searchInput) searchInput.value = '';
@@ -170,6 +176,7 @@ export async function initInventoryList() {
   _inventoryScroll = createInfiniteScroll({
     sentinelId: 'sentinel',
     limit: inventoryLimit,
+    pollingInterval: 0,
     fetchFn: async function (params, opts) {
       let url = '/app/api/index.php?route=inventory&limit=' + params.limit + '&offset=' + params.offset;
       if (inventorySearch) {
@@ -185,6 +192,9 @@ export async function initInventoryList() {
         const response = await fetch(url, opts);
         const result = await response.json();
         if (!result.success) {
+          if (_isPollingRequest) {
+            return null;
+          }
           showToast('Erro ao carregar inventário', 'error');
           return { data: [], total: 0 };
         }
@@ -193,6 +203,9 @@ export async function initInventoryList() {
         }
         return { data: result.data || [], total: result.total || 0 };
       } catch (e) {
+        if (_isPollingRequest || (e && e.name === 'AbortError')) {
+          return null;
+        }
         showToast('Erro ao carregar inventário', 'error');
         return { data: [], total: 0 };
       }
@@ -202,13 +215,38 @@ export async function initInventoryList() {
       inventoryList = (state && Array.isArray(state.data)) ? state.data : [];
       renderInventory();
     },
+    renderFullFn: function (items) {
+      inventoryList = Array.isArray(items) ? items : [];
+      renderInventory();
+    },
+    getFilterHash: function () {
+      return [inventorySearch, inventoryStatus, inventoryCategory, serverTotalEmPosse ?? ''].join('|');
+    },
     onError: function () {
-      showToast('Erro ao carregar inventário', 'error');
+      if (!_isPollingRequest) {
+        showToast('Erro ao carregar inventário', 'error');
+      }
     }
   });
 
   if (_inventoryScroll) {
     _inventoryScroll.init();
+  }
+
+  if (typeof PollingManager !== 'undefined') {
+    PollingManager.start('inventory', function () {
+      if (!_inventoryScroll || !document.getElementById('inventoryTableBody')) {
+        return;
+      }
+      _isPollingRequest = true;
+      try {
+        Promise.resolve(_inventoryScroll.load(true)).finally(function () {
+          _isPollingRequest = false;
+        });
+      } catch (_) {
+        _isPollingRequest = false;
+      }
+    }, INVENTORY_POLLING_INTERVAL);
   }
 
   setupInventorySearch();
@@ -323,6 +361,10 @@ export function renderInventory() {
 
   if (empty) empty.classList.add('hidden');
 
+  const checkedIds = new Set(
+    Array.from(tbody.querySelectorAll('.inventory-row-checkbox:checked')).map((cb) => String(cb.value))
+  );
+
   const currentUser = getUser();
   const userRole = currentUser ? currentUser.role : '';
   const canDelete = !userRole || ['admin', 'coordenador', 'gerente', 'supervisor'].includes(userRole);
@@ -365,6 +407,14 @@ export function renderInventory() {
       );
     })
     .join('');
+
+  if (checkedIds.size > 0) {
+    tbody.querySelectorAll('.inventory-row-checkbox').forEach((cb) => {
+      if (checkedIds.has(String(cb.value))) {
+        cb.checked = true;
+      }
+    });
+  }
 }
 
 export function setupInventorySearch() {
