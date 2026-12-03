@@ -1,4 +1,4 @@
-import { showToast } from '/public/js/core/dom.js';
+import { showToast, confirmDelete } from '/public/js/core/dom.js';
 import { escapeHtml } from '/public/js/core/utils.js';
 import { getUser, getToken } from '/public/js/core/auth.js';
 import { initSignaturePad } from '/public/js/termo/signature-pad.js?v=28';
@@ -167,7 +167,7 @@ export async function openCreateTermoModal(preselectedItems = null) {
     });
 
     if (itens.length === 0) {
-      alert('Adicione pelo menos um item ao termo.');
+      showToast('Adicione pelo menos um item ao termo.', 'error');
       return;
     }
 
@@ -196,7 +196,7 @@ export async function openCreateTermoModal(preselectedItems = null) {
       });
       const json = await res.json();
       if (!json.success) {
-        alert(json.message || 'Erro ao criar termo.');
+        showToast(json.message || 'Erro ao criar termo.', 'error');
         submitBtn.disabled = false;
         submitBtn.textContent = 'Emitir Termo e Gerar Link';
         return;
@@ -215,7 +215,7 @@ export async function openCreateTermoModal(preselectedItems = null) {
         itens: payload.itens,
       });
     } catch (err) {
-      alert('Erro de conexão com o servidor.');
+      showToast('Erro de conexão com o servidor.', 'error');
       submitBtn.disabled = false;
       submitBtn.textContent = 'Emitir Termo e Gerar Link';
     }
@@ -429,7 +429,7 @@ export async function openTermosListModal() {
               </button>
             ` : ''}
             ${isAdmin ? `
-              <button type="button" class="btn-delete-termo px-3 py-1.5 rounded-xl bg-red-100 hover:bg-red-200 text-red-600 font-medium cursor-pointer text-xs flex items-center gap-1.5 transition" data-id="${t.id}" title="Excluir Termo">
+              <button type="button" class="btn-delete-termo px-3 py-1.5 rounded-xl bg-red-100 hover:bg-red-200 text-red-600 font-medium cursor-pointer text-xs flex items-center gap-1.5 transition" data-id="${t.id}" data-codigo="${escapeHtml(t.codigo || '')}" title="Excluir Termo">
                 <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <polyline points="3 6 5 6 21 6"/>
                   <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
@@ -479,7 +479,13 @@ export async function openTermosListModal() {
     container.querySelectorAll('.btn-delete-termo').forEach((b) => {
       b.onclick = async () => {
         const id = b.dataset.id;
-        if (!confirm('Deseja realmente excluir este termo de responsabilidade? Esta ação removerá o termo do histórico.')) {
+        const codigo = b.dataset.codigo || `#${id}`;
+        const confirmed = await confirmDelete(
+          'Excluir Termo',
+          'Tem certeza que deseja excluir o termo de responsabilidade',
+          codigo
+        );
+        if (!confirmed) {
           return;
         }
         try {
@@ -495,10 +501,10 @@ export async function openTermosListModal() {
               window.initInventoryList();
             }
           } else {
-            alert(result.message || 'Erro ao excluir termo.');
+            showToast(result.message || 'Erro ao excluir termo.', 'error');
           }
         } catch (e) {
-          alert('Erro ao excluir termo.');
+          showToast('Erro ao excluir termo.', 'error');
         }
       };
     });
@@ -576,7 +582,7 @@ export function openDevolucaoModal(termo) {
     e.preventDefault();
     const checked = Array.from(modal.querySelectorAll('input[name="item_devolucao"]:checked')).map((c) => parseInt(c.value, 10));
     if (checked.length === 0) {
-      alert('Selecione pelo menos um item para devolver.');
+      showToast('Selecione pelo menos um item para devolver.', 'error');
       return;
     }
 
@@ -603,7 +609,7 @@ export function openDevolucaoModal(termo) {
       });
       const json = await res.json();
       if (!json.success) {
-        alert(json.message || 'Erro ao registrar devolução.');
+        showToast(json.message || 'Erro ao registrar devolução.', 'error');
         submitBtn.disabled = false;
         submitBtn.textContent = 'Confirmar Baixa';
         return;
@@ -615,7 +621,7 @@ export function openDevolucaoModal(termo) {
         window.initInventoryList();
       }
     } catch (_) {
-      alert('Erro ao conectar ao servidor.');
+      showToast('Erro ao conectar ao servidor.', 'error');
       submitBtn.disabled = false;
       submitBtn.textContent = 'Confirmar Baixa';
     }

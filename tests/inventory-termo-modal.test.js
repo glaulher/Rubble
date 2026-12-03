@@ -122,4 +122,91 @@ describe('Termo Modal & Sharing Logic', () => {
     const deleteBtn = document.querySelector('.btn-delete-termo');
     expect(deleteBtn).toBeNull();
   });
+
+  it('uses Rubble delete confirmation modal instead of native confirm() when deleting a termo', async () => {
+    document.body.innerHTML = `
+      <div id="toast" class="hidden"><div id="toastBox"><div id="toastIcon"></div><span id="toastMessage"></span></div></div>
+      <div id="modalDeleteConfirm" class="hidden">
+        <h2 id="deleteConfirmTitle"></h2>
+        <span id="deleteConfirmMessage"></span>
+        <span id="deleteConfirmItem"></span>
+        <button id="deleteConfirmOk">Excluir</button>
+        <button id="deleteConfirmCancel">Cancelar</button>
+      </div>
+    `;
+
+    let nativeConfirmCalled = false;
+    let deleteCalled = false;
+    globalThis.confirm = () => {
+      nativeConfirmCalled = true;
+      return true;
+    };
+
+    globalThis.fetch = async (url, opts = {}) => {
+      if (opts.method === 'DELETE') {
+        deleteCalled = true;
+        return { json: async () => ({ success: true }) };
+      }
+      return {
+        json: async () => ({
+          success: true,
+          data: [
+            {
+              id: 55,
+              codigo: 'TR-2026-0055',
+              status: 'pendente',
+              tecnico_nome: 'Raphael',
+              entregue_por: 'Mauro',
+              created_at: '2026-10-29 10:00:00',
+              itens: [{ id: 1, material_nome: 'Bomba' }],
+            },
+          ],
+        }),
+      };
+    };
+
+    await openTermosListModal();
+
+    const deleteBtn = document.querySelector('.btn-delete-termo');
+    expect(deleteBtn).not.toBeNull();
+    deleteBtn.click();
+
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(nativeConfirmCalled).toBe(false);
+    const modalDelete = document.getElementById('modalDeleteConfirm');
+    expect(modalDelete.classList.contains('hidden')).toBe(false);
+    expect(document.getElementById('deleteConfirmItem').textContent).toContain('TR-2026-0055');
+
+    document.getElementById('deleteConfirmOk').click();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(deleteCalled).toBe(true);
+  });
+
+  it('uses Rubble toast instead of native alert() when submitting create termo with no items', async () => {
+    document.body.innerHTML = `
+      <div id="toast" class="hidden"><div id="toastBox"><div id="toastIcon"></div><span id="toastMessage"></span></div></div>
+    `;
+
+    let nativeAlertCalled = false;
+    globalThis.alert = () => {
+      nativeAlertCalled = true;
+    };
+    globalThis.fetch = async () => ({
+      json: async () => ({ success: true, data: ['Raphael'] }),
+    });
+
+    await openCreateTermoModal();
+    const form = document.getElementById('formCreateTermo');
+    document.getElementById('termoTecnicoNome').value = 'Raphael';
+    document.querySelector('.item-mat').value = '';
+    form.dispatchEvent(new window.Event('submit', { cancelable: true }));
+
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(nativeAlertCalled).toBe(false);
+    const toast = document.getElementById('toast');
+    expect(toast.classList.contains('hidden')).toBe(false);
+    expect(document.getElementById('toastMessage').textContent).toContain('Adicione pelo menos um item');
+  });
 });

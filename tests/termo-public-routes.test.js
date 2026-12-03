@@ -140,4 +140,43 @@ describe('Termo Public Sign Page Rendering', () => {
     const obs = document.getElementById('successObservacoesText');
     expect(obs.textContent).toBe('Ferramenta testada e calibrada');
   });
+
+  it('shows toast instead of native alert() when confirming empty signature', async () => {
+    const html = fs.readFileSync('app/Views/termo/public-sign.html', 'utf-8');
+    document.body.innerHTML = `
+      <div id="app">${html}</div>
+      <div id="toast" class="hidden"><div id="toastBox"><div id="toastIcon"></div><span id="toastMessage"></span></div></div>
+    `;
+    window.location.hash = '#/assinar-termo?token=1234567890123456789012345678901234567890123456789012345678901234';
+
+    let nativeAlertCalled = false;
+    globalThis.alert = () => {
+      nativeAlertCalled = true;
+    };
+
+    globalThis.fetch = mock(async () => ({
+      ok: true,
+      json: async () => ({
+        success: true,
+        already_signed: false,
+        data: {
+          id: 1,
+          codigo: 'TR-2026-0001',
+          entregue_por: 'Mauro',
+          tecnico_nome: 'Carlos Silva',
+          itens: [{ id: 10, material_nome: 'Bomba', modelo: '7 CFM', serial: 'BV-01' }],
+        },
+      }),
+    }));
+
+    const { initPublicSign } = await import('../public/js/termo/public-sign.js');
+    await initPublicSign();
+
+    document.getElementById('btnConfirmSignature').click();
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(nativeAlertCalled).toBe(false);
+    expect(document.getElementById('toast').classList.contains('hidden')).toBe(false);
+    expect(document.getElementById('toastMessage').textContent).toContain('assinatura');
+  });
 });

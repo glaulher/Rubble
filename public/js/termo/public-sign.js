@@ -1,6 +1,7 @@
 import { initSignaturePad } from '/public/js/termo/signature-pad.js?v=30';
 import { generateTermoPdf } from '/public/js/termo/termo-pdf.js?v=30';
 import { escapeHtml } from '/public/js/core/utils.js';
+import { showToast } from '/public/js/core/dom.js';
 
 let signaturePadInstance = null;
 let currentTermoData = null;
@@ -202,7 +203,7 @@ function renderSignState(termo, token) {
   if (confirmBtn) {
     confirmBtn.onclick = async () => {
       if (!signaturePadInstance || signaturePadInstance.isEmpty()) {
-        alert('Por favor, desenhe sua assinatura na tela antes de confirmar.');
+        showToast('Por favor, desenhe sua assinatura na tela antes de confirmar.', 'error');
         return;
       }
 
@@ -222,7 +223,7 @@ function renderSignState(termo, token) {
         const json = await res.json();
 
         if (!json.success) {
-          alert(json.message || 'Erro ao salvar assinatura.');
+          showToast(json.message || 'Erro ao salvar assinatura.', 'error');
           confirmBtn.disabled = false;
           confirmBtn.innerHTML = '<svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg><span>Confirmar e Assinar Termo</span>';
           return;
@@ -239,7 +240,7 @@ function renderSignState(termo, token) {
         if (signEl) signEl.classList.add('hidden');
         if (successEl) successEl.classList.remove('hidden');
       } catch (e) {
-        alert('Erro ao enviar assinatura. Verifique sua conexão.');
+        showToast('Erro ao enviar assinatura. Verifique sua conexão.', 'error');
         confirmBtn.disabled = false;
         confirmBtn.innerHTML = '<svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg><span>Confirmar e Assinar Termo</span>';
       }
