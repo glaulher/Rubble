@@ -48,7 +48,7 @@ export async function initTeamAutocomplete(input, dropdown = null, options = {})
   let dropdownEl = typeof dropdown === 'string' ? document.querySelector(dropdown) : dropdown;
   if (!dropdownEl) {
     dropdownEl = document.createElement('ul');
-    dropdownEl.className = 'autocomplete-dropdown hidden absolute left-0 right-0 top-full mt-1 bg-white dark:bg-[#1a1f2e] border border-slate-200 dark:border-[#3b4459] rounded-xl shadow-lg z-50 max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800';
+    dropdownEl.className = 'autocomplete-dropdown hidden absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200 rounded-xl shadow-lg z-50 max-h-48 overflow-y-auto divide-y divide-slate-100';
     if (inputEl.parentNode) {
       if (window.getComputedStyle && window.getComputedStyle(inputEl.parentNode).position === 'static') {
         inputEl.parentNode.style.position = 'relative';
@@ -77,7 +77,7 @@ export async function initTeamAutocomplete(input, dropdown = null, options = {})
 
     dropdownEl.innerHTML = filtered.map(item => {
       const name = item.nome || item.name || '';
-      return '<li class="px-3 py-2 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700/60 text-sm text-slate-800 dark:text-slate-100 transition" data-name="' +
+      return '<li class="px-3 py-2 cursor-pointer hover:bg-slate-100 text-sm text-slate-800 transition" data-name="' +
         name.replace(/"/g, '&quot;') + '">' + name + '</li>';
     }).join('');
     dropdownEl.classList.remove('hidden');
@@ -130,8 +130,8 @@ export async function initTeamAutocomplete(input, dropdown = null, options = {})
       return;
     }
 
-    items.forEach(li => li.classList.remove('bg-slate-200', 'dark:bg-slate-700'));
-    if (items[index]) items[index].classList.add('bg-slate-200', 'dark:bg-slate-700');
+    items.forEach(li => li.classList.remove('bg-slate-200'));
+    if (items[index]) items[index].classList.add('bg-slate-200');
   });
 
   dropdownEl.addEventListener('mousedown', e => {

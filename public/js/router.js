@@ -15,7 +15,7 @@ import { initPreventiveCycle } from '/public/js/preventive-cycle/list.js?v=19';
 import { initScm } from '/public/js/scm/scm-list.js';
 import { initSc } from '/public/js/sc/list.js?v=12';
 import { initEstoqueList } from '/public/js/estoque/list.js';
-import { initPlannedActivity } from '/public/js/planned-activity/list.js';
+import { initPlannedActivity } from '/public/js/planned-activity/list.js?v=1';
 import { initPlannedSummary } from '/public/js/planned-activity/summary.js';
 import { initPendingTickets } from '/public/js/pending-tickets/list.js';
 import { initOsDashboard } from '/public/js/os/dashboard.js';

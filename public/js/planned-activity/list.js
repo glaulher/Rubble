@@ -122,7 +122,7 @@ export function buildPlannedCardHtml(item) {
   var obs = item.obs || '';
   var obsDisplay = obs ? escapeHtml(obs) : '<span class="text-slate-400 italic">Adicionar observação...</span>';
   var obsIcon = canEdit ? '<button class="inline-flex items-center justify-center text-blue-400 hover:text-blue-600 align-middle obs-edit-btn shrink-0" data-action="edit-obs" aria-label="Editar observação"><svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></button>' : '';
-  var obsHtml = '<div class="mt-2 text-xs border-t border-slate-100 dark:border-slate-700 pt-2">' +
+  var obsHtml = '<div class="mt-2 text-xs border-t border-slate-100 pt-2">' +
     '<div class="flex items-start gap-2 obs-container">' +
       '<span class="text-slate-600 whitespace-pre-line leading-relaxed obs-text">' + obsDisplay + '</span>' +
       obsIcon +
@@ -218,18 +218,18 @@ export function buildPlannedCardHtml(item) {
     }
     var isDone = (totalSla > 0 && feito >= totalSla) || pct >= 100;
     var isStarted = feito > 0;
-    var barColor = isDone ? 'bg-emerald-500' : (isStarted ? 'bg-amber-500' : 'bg-slate-300 dark:bg-slate-600');
+    var barColor = isDone ? 'bg-emerald-500' : (isStarted ? 'bg-amber-500' : 'bg-slate-300');
     var progressColor = isDone
-      ? 'text-emerald-700 dark:text-emerald-400'
-      : (isStarted ? 'text-sky-700 dark:text-sky-300' : 'text-slate-500 dark:text-slate-400');
+      ? 'text-emerald-700'
+      : (isStarted ? 'text-sky-700' : 'text-slate-500');
     var iconColor = isDone
-      ? 'text-emerald-600 dark:text-emerald-400'
-      : (isStarted ? 'text-sky-600 dark:text-sky-400' : 'text-slate-400 dark:text-slate-500');
+      ? 'text-emerald-600'
+      : (isStarted ? 'text-sky-600' : 'text-slate-400');
 
     var text = totalSla
       ? '<strong class="font-semibold">' + feito + ' de ' + totalSla + '</strong> (' + pct + '%) — faltam ' + restam
       : '<strong class="font-semibold">' + feito + '</strong> preventivadas';
-    slaProgressHtml = '<div class="mt-2 text-xs sla-progress-container ' + progressColor + '"><div class="flex items-center gap-1.5 mb-1"><svg class="w-3.5 h-3.5 shrink-0 ' + iconColor + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 16l3-3 3 3 5-5"/></svg><span class="sla-progress-text">Progresso SLA: ' + text + '</span></div><div class="w-full bg-slate-100 dark:bg-slate-700 rounded-full h-2 overflow-hidden"><div class="h-2 rounded-full transition-all duration-300 sla-progress-bar ' + barColor + '" style="width:' + pct + '%"></div></div></div>';
+    slaProgressHtml = '<div class="mt-2 text-xs sla-progress-container ' + progressColor + '"><div class="flex items-center gap-1.5 mb-1"><svg class="w-3.5 h-3.5 shrink-0 ' + iconColor + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 16l3-3 3 3 5-5"/></svg><span class="sla-progress-text">Progresso SLA: ' + text + '</span></div><div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden"><div class="h-2 rounded-full transition-all duration-300 sla-progress-bar ' + barColor + '" style="width:' + pct + '%"></div></div></div>';
   }
 
   var cardDateAttr = safeDate ? ' data-date="' + safeDate + '"' : '';
@@ -277,7 +277,7 @@ function buildSlaLineHtml(item) {
 
   var dragHandleHtml = canEditPlanned()
     ? '<div class="drag-handle shrink-0 mt-4" draggable="true" title="Arrastar para reordenar" style="cursor: grab; touch-action: none;">' +
-      '<svg class="w-5 h-5 text-slate-300 hover:text-slate-500 dark:text-slate-500 dark:hover:text-slate-300 transition-colors" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
+      '<svg class="w-5 h-5 text-slate-300 hover:text-slate-500 transition-colors" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
         '<circle cx="9" cy="5" r="1.5"/><circle cx="15" cy="5" r="1.5"/>' +
         '<circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/>' +
         '<circle cx="9" cy="19" r="1.5"/><circle cx="15" cy="19" r="1.5"/>' +
@@ -286,7 +286,7 @@ function buildSlaLineHtml(item) {
     : '';
   return '<div class="planned-card-wrapper flex items-start gap-1.5">' +
     dragHandleHtml +
-    '<div class="planned-card flex-1 bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-4 shadow-sm hover:shadow-md transition-shadow" data-id="' + item.id + '" data-tipo="' + tipo + '" data-key="' + (item.tipo || 'preventiva') + ':' + item.id + '"' + cardDateAttr + ' data-sla-day-number="' + (item.sla_day_number || '') + '" data-machine-count="' + (item.machine_count || 0) + '" data-qtd-executada="' + (item.qtd_executada !== null && item.qtd_executada !== undefined ? item.qtd_executada : '') + '" data-sla-feito="' + (item.sla_feito !== undefined ? item.sla_feito : '') + '" data-sla-restam="' + (item.sla_restam !== undefined ? item.sla_restam : '') + '" data-sla-group-id="' + (item.sla_group_id !== null && item.sla_group_id !== undefined ? item.sla_group_id : '') + '" data-sla-days="' + (item.sla_days || '') + '">' +
+    '<div class="planned-card flex-1 bg-white rounded-2xl border border-slate-200 p-4 shadow-sm hover:shadow-md transition-shadow" data-id="' + item.id + '" data-tipo="' + tipo + '" data-key="' + (item.tipo || 'preventiva') + ':' + item.id + '"' + cardDateAttr + ' data-sla-day-number="' + (item.sla_day_number || '') + '" data-machine-count="' + (item.machine_count || 0) + '" data-qtd-executada="' + (item.qtd_executada !== null && item.qtd_executada !== undefined ? item.qtd_executada : '') + '" data-sla-feito="' + (item.sla_feito !== undefined ? item.sla_feito : '') + '" data-sla-restam="' + (item.sla_restam !== undefined ? item.sla_restam : '') + '" data-sla-group-id="' + (item.sla_group_id !== null && item.sla_group_id !== undefined ? item.sla_group_id : '') + '" data-sla-days="' + (item.sla_days || '') + '">' +
       cardContentHtml +
     '</div>' +
   '</div>';
@@ -332,7 +332,7 @@ export function startTeamInlineEdit(btn) {
   input.type = 'text';
   input.value = currentValue;
   input.placeholder = isADefinir ? 'Nome do técnico' : '';
-  input.className = 'team-edit-input text-slate-700 dark:text-slate-200 text-xs bg-transparent border border-blue-300 dark:border-blue-600 rounded px-1 py-0.5 w-32 focus:outline-none focus:border-blue-500';
+  input.className = 'team-edit-input text-slate-700 text-xs bg-transparent border border-blue-300 rounded px-1 py-0.5 w-32 focus:outline-none focus:border-blue-500';
   input.dataset.originalValue = currentValue;
   input.dataset.id = btn.dataset.id;
   input.dataset.tipo = btn.dataset.tipo;
@@ -639,13 +639,13 @@ export function _updateGroupSlaProgress(newItem) {
 
     var isDone = (totalM2 > 0 && feito >= totalM2) || pct >= 100;
     var isStarted = feito > 0;
-    var barColor = isDone ? 'bg-emerald-500' : (isStarted ? 'bg-amber-500' : 'bg-slate-300 dark:bg-slate-600');
+    var barColor = isDone ? 'bg-emerald-500' : (isStarted ? 'bg-amber-500' : 'bg-slate-300');
     var progressColor = isDone
-      ? 'text-emerald-700 dark:text-emerald-400'
-      : (isStarted ? 'text-sky-700 dark:text-sky-300' : 'text-slate-500 dark:text-slate-400');
+      ? 'text-emerald-700'
+      : (isStarted ? 'text-sky-700' : 'text-slate-500');
     var iconColor = isDone
-      ? 'text-emerald-600 dark:text-emerald-400'
-      : (isStarted ? 'text-sky-600 dark:text-sky-400' : 'text-slate-400 dark:text-slate-500');
+      ? 'text-emerald-600'
+      : (isStarted ? 'text-sky-600' : 'text-slate-400');
 
     if (container) {
       container.className = 'mt-2 text-xs sla-progress-container ' + progressColor;
@@ -755,7 +755,7 @@ export function startObsInlineEdit(btn) {
   var signature = buildObsSignature();
   var textarea = document.createElement('textarea');
   textarea.value = currentValue ? currentValue + '\n' + signature : signature;
-  textarea.className = 'obs-edit-input text-xs w-full bg-transparent border border-blue-300 dark:border-blue-600 rounded px-1 py-0.5 focus:outline-none focus:border-blue-500';
+  textarea.className = 'obs-edit-input text-xs w-full bg-transparent border border-blue-300 rounded px-1 py-0.5 focus:outline-none focus:border-blue-500';
   textarea.dataset.originalValue = textarea.value.trim();
   textarea.style.minHeight = '40px';
   textarea.maxLength = 1000;
@@ -1001,7 +1001,7 @@ export function renderPlanned(items, append) {
     }
 
     html += '<div class="timeline-group" data-date="' + safeDate + '">' +
-      '<h2 class="text-lg font-semibold text-slate-800 mb-3 pb-2 border-b border-slate-200 dark:border-slate-700">' + escapeHtml(dateLabel) + duplicateDayIconHtml(dateKey) + '</h2>' +
+      '<h2 class="text-lg font-semibold text-slate-800 mb-3 pb-2 border-b border-slate-200">' + escapeHtml(dateLabel) + duplicateDayIconHtml(dateKey) + '</h2>' +
       '<div class="space-y-3">';
 
     groupItems.forEach(function (item) {
@@ -1094,7 +1094,7 @@ export function syncPlannedCards(newItems, total) {
     } else {
       var dateLabel = dateKey === 'sem_data' ? 'Sem data' : formatDateTimeline(dateKey);
       var groupHtml = '<div class="timeline-group" data-date="' + safeDate + '">' +
-        '<h2 class="text-lg font-semibold text-slate-800 mb-3 pb-2 border-b border-slate-200 dark:border-slate-700">' + escapeHtml(dateLabel) + duplicateDayIconHtml(dateKey) + '</h2>' +
+        '<h2 class="text-lg font-semibold text-slate-800 mb-3 pb-2 border-b border-slate-200">' + escapeHtml(dateLabel) + duplicateDayIconHtml(dateKey) + '</h2>' +
         '<div class="space-y-3">';
       groupItems.forEach(function (item) {
         groupHtml += buildPlannedCardHtml(item);
@@ -2007,7 +2007,7 @@ export function _appendPlannedToGroup(item) {
 
   var dateLabel = dateKey === 'sem_data' ? 'Sem data' : formatDateTimeline(dateKey);
   var groupHtml = '<div class="timeline-group" data-date="' + safeDate + '">' +
-    '<h2 class="text-lg font-semibold text-slate-800 mb-3 pb-2 border-b border-slate-200 dark:border-slate-700">' + escapeHtml(dateLabel) + duplicateDayIconHtml(dateKey) + '</h2>' +
+    '<h2 class="text-lg font-semibold text-slate-800 mb-3 pb-2 border-b border-slate-200">' + escapeHtml(dateLabel) + duplicateDayIconHtml(dateKey) + '</h2>' +
     '<div class="space-y-3">' + buildPlannedCardHtml(item) + '</div></div>';
 
   var insertBeforeEl = null;

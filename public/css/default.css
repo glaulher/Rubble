@@ -173,6 +173,9 @@ button:disabled { cursor: not-allowed; }
 .dark .bg-white { background-color: #1a1f2e !important; }
 .dark .autocomplete-dropdown,
 .dark .status-dropdown,
+.dark .site-dropdown,
+.dark .equipamento-dropdown,
+.dark .equipe-dropdown,
 .dark [id*="Dropdown"] { background-color: #1a1f2e !important; border-color: #2d3548 !important; }
 .dark body .bg-gray-100,
 .dark .bg-gray-100 { background-color: #0f1117 !important; }
@@ -278,6 +281,7 @@ button:disabled { cursor: not-allowed; }
 .dark .bg-emerald-300.text-emerald-800 { color: #065f46 !important; }
 .dark .bg-sky-300.text-sky-800 { color: #075985 !important; }
 .dark .bg-red-300.text-red-800 { color: #991b1b !important; }
+.dark .bg-indigo-300.text-indigo-800 { color: #3730a3 !important; }
 
 /* Border colors */
 .dark .border-slate-200 { border-color: #2d3548 !important; }
@@ -716,5 +720,38 @@ button:disabled { cursor: not-allowed; }
 .dark #inventoryPhotosGrid > div {
   background-color: #151924 !important;
   border-color: #3b4459 !important;
+}
+
+/* Planned Activity & Shared Modals (dark mode) */
+.dark .drag-handle svg {
+  color: #64748b !important;
+}
+.dark .drag-handle:hover svg {
+  color: #cbd5e1 !important;
+}
+.dark .sla-progress-container .bg-slate-100 {
+  background-color: #334155 !important;
+}
+.dark .sla-progress-bar.bg-slate-300 {
+  background-color: #475569 !important;
+}
+.dark .team-edit-input,
+.dark .obs-edit-input {
+  border-color: #2563eb !important;
+  color: #e2e8f0 !important;
+}
+.dark #modalPlanActivity > div,
+.dark #modalConfirm > div,
+.dark #modalDeleteConfirm > div {
+  background-color: #222838 !important;
+}
+.dark #deleteConfirmOk,
+.dark #modalConfirmOk.bg-red-200 {
+  background-color: rgba(127, 29, 29, 0.5) !important;
+  color: #fca5a5 !important;
+}
+.dark #deleteConfirmOk:hover,
+.dark #modalConfirmOk.bg-red-200:hover {
+  background-color: rgba(153, 27, 27, 0.5) !important;
 }
 
