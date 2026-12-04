@@ -29,6 +29,7 @@ class InventoryRepositoryTest extends TestCase
         $data = [
             'categoria' => 'ferramenta',
             'tecnico_nome' => 'Técnico Teste Unit',
+            'cc' => 'CC-100',
             'material_nome' => 'Furadeira de Impacto',
             'modelo' => 'DCD776',
             'serial' => 'SN-FUR-999',
@@ -46,6 +47,7 @@ class InventoryRepositoryTest extends TestCase
         $this->assertSame($id, $item->id);
         $this->assertSame('ferramenta', $item->categoria);
         $this->assertSame('Técnico Teste Unit', $item->tecnicoNome);
+        $this->assertSame('CC-100', $item->cc);
         $this->assertSame('Furadeira de Impacto', $item->materialNome);
         $this->assertSame('DCD776', $item->modelo);
         $this->assertSame('SN-FUR-999', $item->serial);
@@ -307,5 +309,95 @@ class InventoryRepositoryTest extends TestCase
         $cloned = $this->repo->findById($clonedId);
         $this->assertSame(['INV_test_1.jpg', 'INV_test_2.png'], $cloned->fotos);
         $this->assertSame(2, $this->repo->countPhotoReferences('INV_test_1.jpg'));
+    }
+
+    public function testUpdateAndSearchAndTransferWithCc(): void
+    {
+        $suffix = bin2hex(random_bytes(4));
+        $ccInitial = 'CC-INIT-' . $suffix;
+        $ccUpdated = 'CC-UPD-' . $suffix;
+
+        $id = $this->repo->create([
+            'categoria' => 'ferramenta',
+            'tecnico_nome' => 'Tecnico CC',
+            'cc' => $ccInitial,
+            'material_nome' => 'Chave Torque',
+            'modelo' => 'T-10',
+            'serial' => 'SN-CC-' . $suffix,
+            'data_retirada' => '2026-10-01',
+            'data_devolucao' => null,
+            'observacoes' => null,
+        ], 1);
+
+        $found = $this->repo->list(['search' => $ccInitial], 10, 0);
+        $this->assertCount(1, $found);
+        $this->assertSame($ccInitial, $found[0]['cc']);
+        $this->assertSame(1, $this->repo->count(['search' => $ccInitial]));
+
+        $updated = $this->repo->update($id, [
+            'categoria' => 'ferramenta',
+            'tecnico_nome' => 'Tecnico CC',
+            'cc' => $ccUpdated,
+            'material_nome' => 'Chave Torque',
+            'modelo' => 'T-10',
+            'serial' => 'SN-CC-' . $suffix,
+            'data_retirada' => '2026-10-01',
+            'data_devolucao' => null,
+            'observacoes' => null,
+        ]);
+        $this->assertTrue($updated);
+        $this->assertSame($ccUpdated, $this->repo->findById($id)->cc);
+
+        $clonedId = $this->repo->transferAndCloneItem($id, 'Novo Tecnico', 'TR-CC-' . $suffix, 1);
+        $this->assertNotNull($clonedId);
+        $this->assertSame($ccUpdated, $this->repo->findById($clonedId)->cc);
+    }
+
+    public function testCcOptionsCrudAndInUseConsistency(): void
+    {
+        $suffix = bin2hex(random_bytes(4));
+        $ccUsed = 'CC-USED-' . $suffix;
+        $ccFree = 'CC-FREE-' . $suffix;
+
+        $this->assertTrue($this->repo->addCcOption($ccUsed));
+        $this->assertFalse($this->repo->addCcOption($ccUsed)); // Idempotent ignore duplicate
+        $this->assertTrue($this->repo->addCcOption($ccFree));
+
+        // Initially neither is in use
+        $this->assertFalse($this->repo->ccOptionInUse($ccUsed));
+        $this->assertFalse($this->repo->ccOptionInUse($ccFree));
+
+        // Link ccUsed to an inventory item
+        $this->repo->create([
+            'categoria' => 'ferramenta',
+            'tecnico_nome' => 'Tech',
+            'cc' => $ccUsed,
+            'material_nome' => 'Bomba',
+            'modelo' => 'M1',
+            'serial' => 'SN-OPT-' . $suffix,
+            'data_retirada' => '2026-10-01',
+            'data_devolucao' => null,
+            'observacoes' => null,
+        ], 1);
+
+        $this->assertTrue($this->repo->ccOptionInUse($ccUsed));
+        $this->assertFalse($this->repo->ccOptionInUse($ccFree));
+
+        $options = $this->repo->listCcOptions();
+        $map = [];
+        foreach ($options as $opt) {
+            $map[$opt['valor']] = $opt;
+        }
+        $this->assertArrayHasKey($ccUsed, $map);
+        $this->assertArrayHasKey($ccFree, $map);
+        $this->assertTrue($map[$ccUsed]['in_use']);
+        $this->assertFalse($map[$ccFree]['in_use']);
+
+        $found = $this->repo->findCcOptionById($map[$ccFree]['id']);
+        $this->assertNotNull($found);
+        $this->assertSame($ccFree, $found['valor']);
+
+        $this->assertTrue($this->repo->deleteCcOption($map[$ccFree]['id']));
+        $this->assertNull($this->repo->findCcOptionById($map[$ccFree]['id']));
     }
 }

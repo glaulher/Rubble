@@ -24,10 +24,12 @@ class InventoryController
         if ($method === 'GET') {
             if ($action === 'photo') {
                 $this->photo();
-            } elseif ($action === 'get' || (isset($_GET['id']) && $action !== 'technicians' && $action !== 'export-csv' && $action !== 'export-xlsx')) {
+            } elseif ($action === 'get' || (isset($_GET['id']) && !in_array($action, ['technicians', 'cc-options', 'export-csv', 'export-xlsx'], true))) {
                 $this->get();
             } elseif ($action === 'technicians') {
                 $this->technicians();
+            } elseif ($action === 'cc-options') {
+                $this->ccOptions();
             } elseif ($action === 'export-csv') {
                 $this->exportCsv();
             } elseif ($action === 'export-xlsx') {
@@ -38,6 +40,8 @@ class InventoryController
         } elseif ($method === 'POST') {
             if ($action === 'upload-photos') {
                 $this->uploadPhotos();
+            } elseif ($action === 'add-cc-option') {
+                $this->addCcOption();
             } else {
                 $this->create($user);
             }
@@ -46,6 +50,8 @@ class InventoryController
         } elseif ($method === 'DELETE') {
             if ($action === 'delete-photo') {
                 $this->deletePhoto();
+            } elseif ($action === 'delete-cc-option') {
+                $this->deleteCcOption();
             } else {
                 $this->delete();
             }
@@ -83,6 +89,35 @@ class InventoryController
     {
         $res = $this->service->getTechnicians();
         Response::json($res);
+    }
+
+    public function ccOptions(): void
+    {
+        $res = $this->service->listCcOptions();
+        Response::json($res);
+    }
+
+    public function addCcOption(): void
+    {
+        $body = Request::getBody();
+        $value = (string) ($body['value'] ?? '');
+        $res = $this->service->addCcOption($value);
+        Response::json($res, $res['success'] ? 201 : 400);
+    }
+
+    public function deleteCcOption(): void
+    {
+        $id = (int) ($_GET['id'] ?? 0);
+        if ($id <= 0) {
+            try {
+                $body = Request::getBody();
+                $id = (int) ($body['id'] ?? 0);
+            } catch (\Throwable) {
+                $id = 0;
+            }
+        }
+        $res = $this->service->deleteCcOption($id);
+        Response::json($res, $res['success'] ? 200 : 400);
     }
 
     public function exportCsv(): void

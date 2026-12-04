@@ -17,7 +17,12 @@ class InventoryRepository extends BaseRepository
         }
     }
 
-    public function list(array $filters = [], int $limit = 20, int $offset = 0): array
+    /**
+     * Build shared WHERE clause and bind parameters for list/count queries.
+     *
+     * @return array{0: string, 1: array, 2: string}
+     */
+    private function buildListFilters(array $filters): array
     {
         $where = [];
         $params = [];
@@ -25,12 +30,13 @@ class InventoryRepository extends BaseRepository
 
         if (!empty($filters['search'])) {
             $term = '%' . $filters['search'] . '%';
-            $where[] = '(tecnico_nome LIKE ? OR material_nome LIKE ? OR modelo LIKE ? OR serial LIKE ?)';
+            $where[] = '(tecnico_nome LIKE ? OR cc LIKE ? OR material_nome LIKE ? OR modelo LIKE ? OR serial LIKE ?)';
             $params[] = $term;
             $params[] = $term;
             $params[] = $term;
             $params[] = $term;
-            $types .= 'ssss';
+            $params[] = $term;
+            $types .= 'sssss';
         }
 
         if (!empty($filters['status']) && in_array($filters['status'], ['em_posse', 'devolvido'], true)) {
@@ -45,11 +51,14 @@ class InventoryRepository extends BaseRepository
             $types .= 's';
         }
 
-        $sql = 'SELECT * FROM inventario';
-        if (!empty($where)) {
-            $sql .= ' WHERE ' . implode(' AND ', $where);
-        }
-        $sql .= ' ORDER BY id DESC LIMIT ? OFFSET ?';
+        $whereSql = !empty($where) ? ' WHERE ' . implode(' AND ', $where) : '';
+        return [$whereSql, $params, $types];
+    }
+
+    public function list(array $filters = [], int $limit = 20, int $offset = 0): array
+    {
+        [$whereSql, $params, $types] = $this->buildListFilters($filters);
+        $sql = 'SELECT * FROM inventario' . $whereSql . ' ORDER BY id DESC LIMIT ? OFFSET ?';
         $params[] = $limit;
         $params[] = $offset;
         $types .= 'ii';
@@ -58,9 +67,7 @@ class InventoryRepository extends BaseRepository
         if (!$stmt) {
             return [];
         }
-        if (!empty($params)) {
-            $stmt->bind_param($types, ...$params);
-        }
+        $stmt->bind_param($types, ...$params);
         $stmt->execute();
         $result = $stmt->get_result();
 
@@ -74,36 +81,8 @@ class InventoryRepository extends BaseRepository
 
     public function count(array $filters = []): int
     {
-        $where = [];
-        $params = [];
-        $types = '';
-
-        if (!empty($filters['search'])) {
-            $term = '%' . $filters['search'] . '%';
-            $where[] = '(tecnico_nome LIKE ? OR material_nome LIKE ? OR modelo LIKE ? OR serial LIKE ?)';
-            $params[] = $term;
-            $params[] = $term;
-            $params[] = $term;
-            $params[] = $term;
-            $types .= 'ssss';
-        }
-
-        if (!empty($filters['status']) && in_array($filters['status'], ['em_posse', 'devolvido'], true)) {
-            $where[] = 'status = ?';
-            $params[] = $filters['status'];
-            $types .= 's';
-        }
-
-        if (!empty($filters['categoria']) && in_array($filters['categoria'], ['veiculo', 'ferramenta', 'material', 'celular_ti', 'equipamento', 'outros'], true)) {
-            $where[] = 'categoria = ?';
-            $params[] = $filters['categoria'];
-            $types .= 's';
-        }
-
-        $sql = 'SELECT COUNT(*) as total FROM inventario';
-        if (!empty($where)) {
-            $sql .= ' WHERE ' . implode(' AND ', $where);
-        }
+        [$whereSql, $params, $types] = $this->buildListFilters($filters);
+        $sql = 'SELECT COUNT(*) as total FROM inventario' . $whereSql;
 
         $stmt = $this->conn->prepare($sql);
         if (!$stmt) {
@@ -162,8 +141,8 @@ class InventoryRepository extends BaseRepository
     public function create(array $data, ?int $userId): int
     {
         $stmt = $this->conn->prepare(
-            'INSERT INTO inventario (categoria, tecnico_nome, material_nome, modelo, serial, data_retirada, data_devolucao, status, observacoes, fotos, created_by)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO inventario (categoria, tecnico_nome, cc, material_nome, modelo, serial, data_retirada, data_devolucao, status, observacoes, fotos, created_by)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         if (!$stmt) {
             return 0;
@@ -171,6 +150,7 @@ class InventoryRepository extends BaseRepository
 
         $categoria = $data['categoria'];
         $tecnico = $data['tecnico_nome'];
+        $cc = isset($data['cc']) && trim((string) $data['cc']) !== '' ? trim((string) $data['cc']) : null;
         $material = $data['material_nome'];
         $modelo = $data['modelo'];
         $serial = $data['serial'];
@@ -182,7 +162,7 @@ class InventoryRepository extends BaseRepository
             ? json_encode(array_values($data['fotos']))
             : null;
 
-        $stmt->bind_param('ssssssssssi', $categoria, $tecnico, $material, $modelo, $serial, $retirada, $devolucao, $status, $obs, $fotosJson, $userId);
+        $stmt->bind_param('sssssssssssi', $categoria, $tecnico, $cc, $material, $modelo, $serial, $retirada, $devolucao, $status, $obs, $fotosJson, $userId);
         $stmt->execute();
         $newId = (int)$stmt->insert_id;
         $stmt->close();
@@ -193,8 +173,8 @@ class InventoryRepository extends BaseRepository
     {
         $hasFotos = array_key_exists('fotos', $data);
         $sql = $hasFotos
-            ? 'UPDATE inventario SET categoria = ?, tecnico_nome = ?, material_nome = ?, modelo = ?, serial = ?, data_retirada = ?, data_devolucao = ?, status = ?, observacoes = ?, fotos = ? WHERE id = ?'
-            : 'UPDATE inventario SET categoria = ?, tecnico_nome = ?, material_nome = ?, modelo = ?, serial = ?, data_retirada = ?, data_devolucao = ?, status = ?, observacoes = ? WHERE id = ?';
+            ? 'UPDATE inventario SET categoria = ?, tecnico_nome = ?, cc = ?, material_nome = ?, modelo = ?, serial = ?, data_retirada = ?, data_devolucao = ?, status = ?, observacoes = ?, fotos = ? WHERE id = ?'
+            : 'UPDATE inventario SET categoria = ?, tecnico_nome = ?, cc = ?, material_nome = ?, modelo = ?, serial = ?, data_retirada = ?, data_devolucao = ?, status = ?, observacoes = ? WHERE id = ?';
 
         $stmt = $this->conn->prepare($sql);
         if (!$stmt) {
@@ -203,6 +183,7 @@ class InventoryRepository extends BaseRepository
 
         $categoria = $data['categoria'];
         $tecnico = $data['tecnico_nome'];
+        $cc = isset($data['cc']) && trim((string) $data['cc']) !== '' ? trim((string) $data['cc']) : null;
         $material = $data['material_nome'];
         $modelo = $data['modelo'];
         $serial = $data['serial'];
@@ -215,9 +196,9 @@ class InventoryRepository extends BaseRepository
             $fotosJson = (!empty($data['fotos']) && is_array($data['fotos']))
                 ? json_encode(array_values($data['fotos']))
                 : null;
-            $stmt->bind_param('ssssssssssi', $categoria, $tecnico, $material, $modelo, $serial, $retirada, $devolucao, $status, $obs, $fotosJson, $id);
+            $stmt->bind_param('sssssssssssi', $categoria, $tecnico, $cc, $material, $modelo, $serial, $retirada, $devolucao, $status, $obs, $fotosJson, $id);
         } else {
-            $stmt->bind_param('sssssssssi', $categoria, $tecnico, $material, $modelo, $serial, $retirada, $devolucao, $status, $obs, $id);
+            $stmt->bind_param('ssssssssssi', $categoria, $tecnico, $cc, $material, $modelo, $serial, $retirada, $devolucao, $status, $obs, $id);
         }
 
         $success = $stmt->execute();
@@ -274,21 +255,22 @@ class InventoryRepository extends BaseRepository
         // 2. Abrir nova linha: dados clonados, novo técnico, data_retirada = hoje, status = 'em_posse'
         $stmtNew = $this->conn->prepare(
             "INSERT INTO inventario 
-             (categoria, tecnico_nome, material_nome, modelo, serial, data_retirada, data_devolucao, status, observacoes, fotos, created_by)
-             VALUES (?, ?, ?, ?, ?, ?, NULL, 'em_posse', ?, ?, ?)"
+             (categoria, tecnico_nome, cc, material_nome, modelo, serial, data_retirada, data_devolucao, status, observacoes, fotos, created_by)
+             VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 'em_posse', ?, ?, ?)"
         );
         if (!$stmtNew) {
             return null;
         }
         $noteNew = "[Transferência de {$antigoTecnico} via Termo {$termoRef} em {$today}]";
         $categoria = $oldItem->categoria;
+        $cc = $oldItem->cc;
         $materialNome = $oldItem->materialNome;
         $modelo = $oldItem->modelo;
         $serial = $oldItem->serial;
         $fotosJson = !empty($oldItem->fotos) ? json_encode(array_values($oldItem->fotos)) : null;
         $createdBy = $userId ?? $oldItem->createdBy;
 
-        $stmtNew->bind_param('ssssssssi', $categoria, $novoTecnico, $materialNome, $modelo, $serial, $today, $noteNew, $fotosJson, $createdBy);
+        $stmtNew->bind_param('sssssssssi', $categoria, $novoTecnico, $cc, $materialNome, $modelo, $serial, $today, $noteNew, $fotosJson, $createdBy);
         $stmtNew->execute();
         $newId = (int) $stmtNew->insert_id;
         $stmtNew->close();
@@ -359,5 +341,77 @@ class InventoryRepository extends BaseRepository
             $list[] = $row['name'];
         }
         return $list;
+    }
+
+    /**
+     * List all managed Cost Center (CC) options with an in_use consistency flag.
+     *
+     * @return array<int, array{id: int, valor: string, in_use: bool}>
+     */
+    public function listCcOptions(): array
+    {
+        $sql = "SELECT o.id, o.valor, EXISTS(SELECT 1 FROM inventario i WHERE i.cc = o.valor) AS in_use
+                FROM inventario_cc_options o
+                ORDER BY o.valor ASC";
+        $stmt = $this->safePrepare($sql);
+        $stmt->execute();
+        $result = $stmt->get_result();
+
+        $options = [];
+        while ($row = $result->fetch_assoc()) {
+            $options[] = [
+                'id' => (int) $row['id'],
+                'valor' => (string) $row['valor'],
+                'in_use' => (bool) ((int) $row['in_use']),
+            ];
+        }
+        $stmt->close();
+
+        return $options;
+    }
+
+    public function findCcOptionById(int $id): ?array
+    {
+        $stmt = $this->safePrepare('SELECT id, valor FROM inventario_cc_options WHERE id = ?');
+        $stmt->bind_param('i', $id);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+        if (!$row) {
+            return null;
+        }
+        return [
+            'id' => (int) $row['id'],
+            'valor' => (string) $row['valor'],
+        ];
+    }
+
+    public function ccOptionInUse(string $value): bool
+    {
+        $stmt = $this->safePrepare('SELECT COUNT(*) AS cnt FROM inventario WHERE cc = ?');
+        $stmt->bind_param('s', $value);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+        return (int) ($row['cnt'] ?? 0) > 0;
+    }
+
+    public function addCcOption(string $value): bool
+    {
+        $stmt = $this->safePrepare('INSERT IGNORE INTO inventario_cc_options (valor) VALUES (?)');
+        $stmt->bind_param('s', $value);
+        $stmt->execute();
+        $affected = $stmt->affected_rows > 0;
+        $stmt->close();
+        return $affected;
+    }
+
+    public function deleteCcOption(int $id): bool
+    {
+        $stmt = $this->safePrepare('DELETE FROM inventario_cc_options WHERE id = ?');
+        $stmt->bind_param('i', $id);
+        $ok = $stmt->execute();
+        $stmt->close();
+        return $ok;
     }
 }

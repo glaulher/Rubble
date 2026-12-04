@@ -14,6 +14,7 @@ class InventoryItemTest extends TestCase
             'id' => 1,
             'categoria' => 'veiculo',
             'tecnico_nome' => 'Carlos Silva',
+            'cc' => '  CC-001 - Climatização  ',
             'material_nome' => 'Fiat Strada',
             'modelo' => 'Endurance 1.4',
             'serial' => 'BRA-2E19',
@@ -30,6 +31,7 @@ class InventoryItemTest extends TestCase
         $this->assertSame(1, $item->id);
         $this->assertSame('veiculo', $item->categoria);
         $this->assertSame('Carlos Silva', $item->tecnicoNome);
+        $this->assertSame('CC-001 - Climatização', $item->cc);
         $this->assertSame('Fiat Strada', $item->materialNome);
         $this->assertSame('BRA-2E19', $item->serial);
         $this->assertSame('em_posse', $item->status);
@@ -37,6 +39,7 @@ class InventoryItemTest extends TestCase
 
         $array = $item->toArray();
         $this->assertSame('Carlos Silva', $array['tecnico_nome']);
+        $this->assertSame('CC-001 - Climatização', $array['cc']);
         $this->assertSame('veiculo', $array['categoria']);
     }
 
@@ -46,6 +49,7 @@ class InventoryItemTest extends TestCase
         $this->assertNull($item->id);
         $this->assertSame('ferramenta', $item->categoria);
         $this->assertSame('', $item->tecnicoNome);
+        $this->assertNull($item->cc);
         $this->assertSame('', $item->materialNome);
         $this->assertSame('', $item->modelo);
         $this->assertSame('', $item->serial);
@@ -61,6 +65,14 @@ class InventoryItemTest extends TestCase
         $this->assertNull($array['id']);
         $this->assertSame('ferramenta', $array['categoria']);
         $this->assertSame('', $array['tecnico_nome']);
+        $this->assertNull($array['cc']);
+    }
+
+    public function testEmptyWhitespaceCcNormalizesToNull(): void
+    {
+        $item = new InventoryItem(['cc' => '   ']);
+        $this->assertNull($item->cc);
+        $this->assertNull($item->toArray()['cc']);
     }
 
     public function testInferredStatusWhenReturned(): void

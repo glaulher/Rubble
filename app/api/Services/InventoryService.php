@@ -51,6 +51,10 @@ class InventoryService
             return ['success' => false, 'message' => $validation['message']];
         }
 
+        if (array_key_exists('cc', $data)) {
+            $data['cc'] = $this->normalizeCc($data['cc']);
+        }
+
         $id = $this->repository->create($data, $userId);
         if ($id <= 0) {
             return ['success' => false, 'message' => 'Erro ao salvar item de inventário no banco de dados.'];
@@ -69,6 +73,10 @@ class InventoryService
         $validation = $this->validate($data);
         if (!$validation['valid']) {
             return ['success' => false, 'message' => $validation['message']];
+        }
+
+        if (array_key_exists('cc', $data)) {
+            $data['cc'] = $this->normalizeCc($data['cc']);
         }
 
         $success = $this->repository->update($id, $data);
@@ -211,6 +219,65 @@ class InventoryService
             'success' => true,
             'data' => $this->repository->getDistinctTechnicians(),
         ];
+    }
+
+    public function listCcOptions(): array
+    {
+        return [
+            'success' => true,
+            'data' => $this->repository->listCcOptions(),
+        ];
+    }
+
+    public function addCcOption(string $value): array
+    {
+        $normalized = $this->normalizeCc($value);
+        if ($normalized === null) {
+            return ['success' => false, 'message' => 'Valor do centro de custo é obrigatório.'];
+        }
+
+        $this->repository->addCcOption($normalized);
+
+        return [
+            'success' => true,
+            'message' => 'Centro de custo adicionado com sucesso.',
+            'data' => $this->repository->listCcOptions(),
+        ];
+    }
+
+    public function deleteCcOption(int $id): array
+    {
+        if ($id <= 0) {
+            return ['success' => false, 'message' => 'ID do centro de custo inválido.'];
+        }
+
+        $option = $this->repository->findCcOptionById($id);
+        if (!$option) {
+            return ['success' => false, 'message' => 'Centro de custo não encontrado.'];
+        }
+
+        if ($this->repository->ccOptionInUse($option['valor'])) {
+            return ['success' => false, 'message' => 'Não é possível excluir: centro de custo em uso por registros.'];
+        }
+
+        if (!$this->repository->deleteCcOption($id)) {
+            return ['success' => false, 'message' => 'Erro ao excluir centro de custo.'];
+        }
+
+        return [
+            'success' => true,
+            'message' => 'Centro de custo excluído com sucesso.',
+            'data' => $this->repository->listCcOptions(),
+        ];
+    }
+
+    private function normalizeCc(mixed $raw): ?string
+    {
+        $trimmed = trim((string) ($raw ?? ''));
+        if ($trimmed === '') {
+            return null;
+        }
+        return mb_substr($trimmed, 0, 100, 'UTF-8');
     }
 
     /**

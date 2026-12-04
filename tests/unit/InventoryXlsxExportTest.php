@@ -82,6 +82,7 @@ PY;
                     'modelo' => '1.4 Endurance',
                     'serial' => 'BRA2E19',
                     'tecnico_nome' => 'Carlos Silva',
+                    'cc' => 'CC-001',
                     'data_retirada' => '2026-09-01',
                     'data_devolucao' => null,
                     'status' => 'em_posse',
@@ -95,6 +96,7 @@ PY;
                     'modelo' => 'GSB 13 RE',
                     'serial' => 'SN-99',
                     'tecnico_nome' => 'Ana Lima',
+                    'cc' => null,
                     'data_retirada' => '2026-09-02',
                     'data_devolucao' => '2026-09-10',
                     'status' => 'devolvido',
@@ -119,8 +121,8 @@ import sys, json, openpyxl
 wb = openpyxl.load_workbook(sys.argv[1])
 ws = wb.active
 headers = [ws.cell(1, c).value for c in range(1, ws.max_column + 1)]
-row2 = [ws.cell(2, c).value for c in range(1, 11)]
-row3 = [ws.cell(3, c).value for c in range(1, 11)]
+row2 = [ws.cell(2, c).value for c in range(1, 12)]
+row3 = [ws.cell(3, c).value for c in range(1, 12)]
 images = [{"width": im.width, "height": im.height, "col": im.anchor._from.col, "row": im.anchor._from.row} for im in ws._images]
 print(json.dumps({
     "headers": headers,
@@ -142,6 +144,7 @@ PY;
             'Modelo',
             'Serial ou Placa',
             'Técnico Responsável',
+            'CC',
             'Data de Retirada',
             'Data de Devolução',
             'Status',
@@ -150,21 +153,21 @@ PY;
             'Foto 2',
         ], $data['headers']);
 
-        $this->assertSame([1, 'Veículo', 'Fiat Strada', '1.4 Endurance', 'BRA2E19', 'Carlos Silva', '2026-09-01', null, 'Em posse', 'Sem avarias'], $data['row2']);
-        $this->assertSame([2, 'Ferramenta', 'Furadeira', 'GSB 13 RE', 'SN-99', 'Ana Lima', '2026-09-02', '2026-09-10', 'Devolvido', null], $data['row3']);
+        $this->assertSame([1, 'Veículo', 'Fiat Strada', '1.4 Endurance', 'BRA2E19', 'Carlos Silva', 'CC-001', '2026-09-01', null, 'Em posse', 'Sem avarias'], $data['row2']);
+        $this->assertSame([2, 'Ferramenta', 'Furadeira', 'GSB 13 RE', 'SN-99', 'Ana Lima', null, '2026-09-02', '2026-09-10', 'Devolvido', null], $data['row3']);
         $this->assertGreaterThanOrEqual(80, (float) $data['row2_height']);
 
         $this->assertCount(2, $data['images']);
         // Wide 200x100 -> 100x50 (proportional, no crop)
         $this->assertSame(100, $data['images'][0]['width']);
         $this->assertSame(50, $data['images'][0]['height']);
-        $this->assertSame(10, $data['images'][0]['col']); // 0-indexed col K
+        $this->assertSame(11, $data['images'][0]['col']); // 0-indexed col L
         $this->assertSame(1, $data['images'][0]['row']);  // 0-indexed row 2
 
         // Tall 100x300 webp -> 33x100 (proportional, no crop)
         $this->assertSame(33, $data['images'][1]['width']);
         $this->assertSame(100, $data['images'][1]['height']);
-        $this->assertSame(11, $data['images'][1]['col']); // 0-indexed col L
+        $this->assertSame(12, $data['images'][1]['col']); // 0-indexed col M
         $this->assertSame(1, $data['images'][1]['row']);  // 0-indexed row 2
     }
 

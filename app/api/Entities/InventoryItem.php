@@ -9,6 +9,7 @@ class InventoryItem
     public ?int $id;
     public string $categoria;
     public string $tecnicoNome;
+    public ?string $cc;
     public string $materialNome;
     public string $modelo;
     public string $serial;
@@ -27,6 +28,8 @@ class InventoryItem
         $this->id = isset($data['id']) ? (int) $data['id'] : null;
         $this->categoria = (string) ($data['categoria'] ?? 'ferramenta');
         $this->tecnicoNome = trim((string) ($data['tecnico_nome'] ?? ''));
+        $rawCc = trim((string) ($data['cc'] ?? ''));
+        $this->cc = $rawCc !== '' ? $rawCc : null;
         $this->materialNome = trim((string) ($data['material_nome'] ?? ''));
         $this->modelo = trim((string) ($data['modelo'] ?? ''));
         $this->serial = trim((string) ($data['serial'] ?? ''));
@@ -64,6 +67,7 @@ class InventoryItem
             'id' => $this->id,
             'categoria' => $this->categoria,
             'tecnico_nome' => $this->tecnicoNome,
+            'cc' => $this->cc,
             'material_nome' => $this->materialNome,
             'modelo' => $this->modelo,
             'serial' => $this->serial,

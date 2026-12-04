@@ -55,6 +55,32 @@
           <p class="text-xs text-slate-400 mt-1">Selecione na lista ou digite um novo nome.</p>
         </div>
 
+        <!-- CC (Centro de Custo) com Dropdown Gerenciado -->
+        <div class="relative" id="inventoryCcContainer">
+          <label for="inventoryCcTrigger" class="block text-sm font-medium text-slate-700 mb-2">Centro de Custo (CC)</label>
+          <input type="hidden" id="inventoryCc" />
+          <div class="relative">
+            <button type="button" id="inventoryCcTrigger"
+              class="w-full rounded-xl border border-slate-300 bg-white text-slate-800 pl-4 pr-14 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500 flex items-center justify-between gap-2 cursor-pointer text-left">
+              <span id="inventoryCcLabel" class="text-slate-400 truncate">Selecione um centro de custo...</span>
+              <svg class="w-4 h-4 text-slate-400 shrink-0 absolute right-4 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </button>
+            <button type="button" id="inventoryCcClear" title="Limpar centro de custo" aria-label="Limpar centro de custo"
+              class="hidden absolute right-9 top-1/2 -translate-y-1/2 text-slate-400 hover:text-red-500 p-1 rounded transition cursor-pointer">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
+            <div id="inventoryCcDropdown"
+              class="managed-dropdown hidden absolute left-0 right-0 top-full mt-1 bg-white border border-slate-300 rounded-xl shadow-lg max-h-60 overflow-y-auto z-50">
+            </div>
+          </div>
+          <p class="text-xs text-slate-400 mt-1">Opcional. Inclua ou remova centros de custo diretamente no dropdown (itens em uso não podem ser excluídos).</p>
+        </div>
+
         <!-- Material / Veículo & Modelo -->
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div>

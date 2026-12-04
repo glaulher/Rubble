@@ -3,6 +3,7 @@ import { escapeHtml } from '/public/js/core/utils.js';
 import { IMAGE_MAX_PHOTOS, IMAGE_MAX_SIZE_KB, IMAGE_MAX_SIZE_BYTES, isImageFile, compressImageIfNeeded } from '/public/js/utils/image-upload.js?v=1';
 
 let technicianList = [];
+let ccOptionsList = [];
 let _selectedFiles = [];
 let _existingPhotos = [];
 
@@ -27,6 +28,259 @@ export async function fetchTechnicians() {
     technicianList = [];
   }
   return technicianList;
+}
+
+export async function fetchCcOptions() {
+  try {
+    const response = await fetch('/app/api/index.php?route=inventory&action=cc-options');
+    const result = await response.json();
+    if (result && result.success && Array.isArray(result.data)) {
+      ccOptionsList = result.data;
+    } else {
+      ccOptionsList = [];
+    }
+  } catch (e) {
+    ccOptionsList = [];
+  }
+  return ccOptionsList;
+}
+
+export function setCcValue(value) {
+  const input = document.getElementById('inventoryCc');
+  const label = document.getElementById('inventoryCcLabel');
+  const clearBtn = document.getElementById('inventoryCcClear');
+  const trimmed = String(value || '').trim();
+
+  if (input) input.value = trimmed;
+  if (label) {
+    if (trimmed) {
+      label.textContent = trimmed;
+      label.classList.remove('text-slate-400');
+      label.classList.add('text-slate-800', 'font-medium');
+    } else {
+      label.textContent = 'Selecione um centro de custo...';
+      label.classList.add('text-slate-400');
+      label.classList.remove('text-slate-800', 'font-medium');
+    }
+  }
+  if (clearBtn) {
+    if (trimmed) clearBtn.classList.remove('hidden');
+    else clearBtn.classList.add('hidden');
+  }
+}
+
+export function renderCcDropdown() {
+  const dropdown = document.getElementById('inventoryCcDropdown');
+  const input = document.getElementById('inventoryCc');
+  if (!dropdown) return;
+
+  const selectedRaw = input ? input.value.trim() : '';
+  let html = '';
+
+  if (ccOptionsList.length === 0) {
+    html += '<div class="px-4 py-2.5 text-sm text-slate-400 italic">Nenhum centro de custo cadastrado</div>';
+  } else {
+    for (let i = 0; i < ccOptionsList.length; i++) {
+      const opt = ccOptionsList[i];
+      const isSelected = selectedRaw !== '' && selectedRaw.toLowerCase() === String(opt.valor).toLowerCase();
+      const rowClass = isSelected ? 'bg-sky-100 text-sky-900 font-medium' : 'text-slate-700 hover:bg-slate-100';
+      html += '<div class="flex items-center justify-between px-4 py-2.5 cursor-pointer ' + rowClass + '" data-option-value="' + escapeHtml(opt.valor) + '">';
+      html += '<span class="text-sm truncate">' + escapeHtml(opt.valor) + '</span>';
+      if (opt.in_use) {
+        html += '<span class="text-xs text-slate-400 italic ml-2 shrink-0">em uso</span>';
+      } else {
+        html += '<button type="button" class="managed-delete text-slate-400 hover:text-red-500 ml-2 shrink-0 cursor-pointer" data-option-id="' + opt.id + '" data-option-label="' + escapeHtml(opt.valor) + '" title="Excluir" aria-label="Excluir opção">';
+        html += '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+        html += '</button>';
+      }
+      html += '</div>';
+    }
+  }
+
+  html += '<div class="border-t border-slate-200">';
+  html += '<div class="flex items-center gap-1.5 px-4 py-2.5 hover:bg-slate-50 cursor-pointer managed-add-row">';
+  html += '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-slate-500"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>';
+  html += '<span class="text-sm text-slate-500">Adicionar item</span>';
+  html += '</div>';
+  html += '<div class="managed-add-input hidden flex items-center gap-1.5 px-3 py-2">';
+  html += '<input type="text" class="flex-1 px-2.5 py-1.5 text-sm border border-slate-300 rounded-lg bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500" placeholder="Novo centro de custo" maxlength="100">';
+  html += '<button type="button" class="managed-add-confirm px-2 py-1.5 rounded-lg bg-emerald-300 hover:bg-emerald-400 active:bg-emerald-500 text-emerald-800 cursor-pointer" title="Confirmar" aria-label="Confirmar"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 6 9 17l-5-5"/></svg></button>';
+  html += '<button type="button" class="managed-add-cancel px-2 py-1.5 rounded-lg bg-slate-300 hover:bg-slate-400 active:bg-slate-500 text-slate-900 cursor-pointer" title="Cancelar" aria-label="Cancelar"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 6 6 18M6 6l12 12"/></svg></button>';
+  html += '</div>';
+  html += '</div>';
+
+  dropdown.innerHTML = html;
+}
+
+export async function addCcOption(value) {
+  const trimmed = String(value || '').trim();
+  if (!trimmed) return;
+
+  try {
+    const resp = await fetch('/app/api/index.php?route=inventory&action=add-cc-option', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ value: trimmed }),
+    });
+    const result = await resp.json();
+    if (!result || !result.success) {
+      showToast((result && result.message) || 'Erro ao adicionar centro de custo', 'error');
+      return;
+    }
+    if (Array.isArray(result.data)) {
+      ccOptionsList = result.data;
+    } else {
+      await fetchCcOptions();
+    }
+    setCcValue(trimmed);
+    renderCcDropdown();
+    showToast('Centro de custo adicionado', 'success');
+  } catch (e) {
+    showToast('Erro ao adicionar centro de custo', 'error');
+  }
+}
+
+export async function deleteCcOption(id, label) {
+  const confirmed = await confirmDelete('Excluir Centro de Custo', 'Tem certeza que deseja excluir o centro de custo', label || '');
+  if (!confirmed) return;
+
+  try {
+    const resp = await fetch('/app/api/index.php?route=inventory&action=delete-cc-option&id=' + encodeURIComponent(id), {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: id }),
+    });
+    const result = await resp.json();
+    if (!result || !result.success) {
+      showToast((result && result.message) || 'Erro ao excluir centro de custo', 'error');
+      return;
+    }
+    if (Array.isArray(result.data)) {
+      ccOptionsList = result.data;
+    } else {
+      await fetchCcOptions();
+    }
+    const currentInput = document.getElementById('inventoryCc');
+    if (currentInput && label && currentInput.value.trim().toLowerCase() === label.trim().toLowerCase()) {
+      setCcValue('');
+    }
+    renderCcDropdown();
+    showToast('Centro de custo excluído', 'success');
+  } catch (e) {
+    showToast('Erro ao excluir centro de custo', 'error');
+  }
+}
+
+export function setupCcDropdown() {
+  const trigger = document.getElementById('inventoryCcTrigger');
+  const clearBtn = document.getElementById('inventoryCcClear');
+  const dropdown = document.getElementById('inventoryCcDropdown');
+  const container = document.getElementById('inventoryCcContainer');
+  if (!trigger || !dropdown) return;
+
+  renderCcDropdown();
+
+  if (clearBtn && !clearBtn.dataset.bound) {
+    clearBtn.dataset.bound = '1';
+    clearBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      setCcValue('');
+      renderCcDropdown();
+    });
+  }
+
+  if (!trigger.dataset.bound) {
+    trigger.dataset.bound = '1';
+    trigger.addEventListener('click', function () {
+      const isHidden = dropdown.classList.contains('hidden');
+      if (isHidden) {
+        renderCcDropdown();
+        dropdown.classList.remove('hidden');
+      } else {
+        dropdown.classList.add('hidden');
+      }
+    });
+  }
+
+  if (!dropdown.dataset.bound) {
+    dropdown.dataset.bound = '1';
+    dropdown.addEventListener('click', function (e) {
+      const delBtn = e.target.closest('.managed-delete');
+      if (delBtn) {
+        e.stopPropagation();
+        const optId = parseInt(delBtn.getAttribute('data-option-id'), 10);
+        const optLabel = delBtn.getAttribute('data-option-label') || '';
+        if (optId > 0) {
+          deleteCcOption(optId, optLabel);
+        }
+        return;
+      }
+
+      const optionRow = e.target.closest('[data-option-value]');
+      if (optionRow) {
+        setCcValue(optionRow.getAttribute('data-option-value') || '');
+        dropdown.classList.add('hidden');
+        return;
+      }
+
+      const addRow = e.target.closest('.managed-add-row');
+      if (addRow) {
+        addRow.classList.add('hidden');
+        const inputRow = dropdown.querySelector('.managed-add-input');
+        if (inputRow) {
+          inputRow.classList.remove('hidden');
+          const txt = inputRow.querySelector('input');
+          if (txt) txt.focus();
+        }
+        return;
+      }
+
+      const addConfirm = e.target.closest('.managed-add-confirm');
+      if (addConfirm) {
+        const txt = dropdown.querySelector('.managed-add-input input');
+        if (txt && txt.value.trim() !== '') {
+          addCcOption(txt.value.trim());
+        }
+        return;
+      }
+
+      const addCancel = e.target.closest('.managed-add-cancel');
+      if (addCancel) {
+        const addRowEl = dropdown.querySelector('.managed-add-row');
+        const inputRowEl = dropdown.querySelector('.managed-add-input');
+        if (addRowEl) addRowEl.classList.remove('hidden');
+        if (inputRowEl) {
+          inputRowEl.classList.add('hidden');
+          const txt = inputRowEl.querySelector('input');
+          if (txt) txt.value = '';
+        }
+      }
+    });
+
+    dropdown.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        const txt = dropdown.querySelector('.managed-add-input input');
+        if (txt && document.activeElement === txt && txt.value.trim() !== '') {
+          e.preventDefault();
+          addCcOption(txt.value.trim());
+        }
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        dropdown.classList.add('hidden');
+      }
+    });
+  }
+
+  if (container && !document._inventoryCcOutsideBound) {
+    document._inventoryCcOutsideBound = true;
+    document.addEventListener('click', function (e) {
+      const ccCont = document.getElementById('inventoryCcContainer');
+      const ccDrop = document.getElementById('inventoryCcDropdown');
+      if (ccCont && ccDrop && !ccCont.contains(e.target)) {
+        ccDrop.classList.add('hidden');
+      }
+    });
+  }
 }
 
 export function updateCategoryPlaceholders() {
@@ -416,6 +670,7 @@ export async function loadInventoryForm() {
   document.getElementById('inventoryId').value = '';
   document.getElementById('inventoryCategoria').value = 'ferramenta';
   document.getElementById('inventoryTecnicoNome').value = '';
+  setCcValue('');
   document.getElementById('inventoryMaterialNome').value = '';
   document.getElementById('inventoryModelo').value = '';
   document.getElementById('inventorySerial').value = '';
@@ -448,9 +703,10 @@ export async function loadInventoryForm() {
     btn.addEventListener('click', navigateInventoryHandler);
   });
 
-  // Load technicians and initialize autocomplete
-  await fetchTechnicians();
+  // Load technicians and CC options
+  await Promise.all([fetchTechnicians(), fetchCcOptions()]);
   setupTechnicianAutocomplete();
+  setupCcDropdown();
 
   const titleEl = document.getElementById('inventoryFormTitle');
   const subtitleEl = document.getElementById('inventoryFormSubtitle');
@@ -474,6 +730,8 @@ export async function loadInventoryForm() {
       document.getElementById('inventoryId').value = item.id;
       document.getElementById('inventoryCategoria').value = item.categoria || 'ferramenta';
       document.getElementById('inventoryTecnicoNome').value = item.tecnico_nome || '';
+      setCcValue(item.cc || '');
+      renderCcDropdown();
       document.getElementById('inventoryMaterialNome').value = item.material_nome || '';
       document.getElementById('inventoryModelo').value = item.modelo || '';
       document.getElementById('inventorySerial').value = item.serial || '';
@@ -506,6 +764,7 @@ export async function saveInventoryForm(e) {
   const id = document.getElementById('inventoryId').value;
   const categoria = document.getElementById('inventoryCategoria').value;
   const tecnicoNome = document.getElementById('inventoryTecnicoNome').value.trim();
+  const cc = (document.getElementById('inventoryCc')?.value || '').trim();
   const materialNome = document.getElementById('inventoryMaterialNome').value.trim();
   const modelo = document.getElementById('inventoryModelo').value.trim();
   const serial = document.getElementById('inventorySerial').value.trim();
@@ -550,6 +809,7 @@ export async function saveInventoryForm(e) {
   const body = {
     categoria: categoria,
     tecnico_nome: tecnicoNome,
+    cc: cc || null,
     material_nome: materialNome,
     modelo: modelo,
     serial: serial,

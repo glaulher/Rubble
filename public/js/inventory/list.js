@@ -383,6 +383,9 @@ export function renderInventory() {
       const dataDevolucao = formatDate(item.data_devolucao);
 
       const fotos = Array.isArray(item.fotos) ? item.fotos : [];
+      const ccCell = item.cc
+        ? '<span class="inline-block bg-indigo-100 text-indigo-700 px-2.5 py-0.5 rounded-full text-xs font-medium whitespace-nowrap">' + escapeHtml(item.cc) + '</span>'
+        : '<span class="text-slate-400">-</span>';
       let actions = '<div class="flex items-center justify-end gap-2">';
       if (fotos.length > 0) {
         actions += iconButtonHtml('photos', `Ver fotos (${fotos.length})`, { 'data-action': 'photos', 'data-id': item.id });
@@ -405,6 +408,7 @@ export function renderInventory() {
         '<td class="px-4 py-4 text-sm text-slate-700">' + escapeHtml(item.modelo || '-') + '</td>' +
         '<td class="px-4 py-4 text-sm text-slate-700 font-mono text-xs">' + escapeHtml(item.serial || '-') + '</td>' +
         '<td class="px-4 py-4 text-sm text-slate-700">' + escapeHtml(item.tecnico_nome || '-') + '</td>' +
+        '<td class="px-4 py-4 text-sm whitespace-nowrap">' + ccCell + '</td>' +
         '<td class="px-4 py-4 text-sm text-slate-700 whitespace-nowrap text-xs">' + escapeHtml(dataRetirada) + '</td>' +
         '<td class="px-4 py-4 text-sm text-slate-700 whitespace-nowrap text-xs">' + escapeHtml(dataDevolucao) + '</td>' +
         '<td class="px-4 py-4 text-sm text-center whitespace-nowrap">' + statusBadge + '</td>' +
@@ -546,6 +550,7 @@ export async function exportInventoryCsv() {
       'Modelo',
       'Serial ou Placa',
       'Técnico Responsável',
+      'CC',
       'Data de Retirada',
       'Data de Devolução',
       'Status',
@@ -582,6 +587,7 @@ export async function exportInventoryCsv() {
           _sanitize(item.modelo || ''),
           _sanitize(item.serial || ''),
           _sanitize(item.tecnico_nome || ''),
+          _sanitize(item.cc || ''),
           _sanitize(item.data_retirada || ''),
           _sanitize(item.data_devolucao || ''),
           _sanitize(item.status === 'devolvido' ? 'Devolvido' : 'Em posse'),

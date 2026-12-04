@@ -748,6 +748,7 @@ CREATE TABLE IF NOT EXISTS `inventario` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `categoria` enum('veiculo','ferramenta','material','celular_ti','equipamento','outros') NOT NULL DEFAULT 'ferramenta',
   `tecnico_nome` varchar(100) NOT NULL,
+  `cc` varchar(100) DEFAULT NULL,
   `material_nome` varchar(150) NOT NULL,
   `modelo` varchar(100) NOT NULL,
   `serial` varchar(100) NOT NULL,
@@ -755,6 +756,7 @@ CREATE TABLE IF NOT EXISTS `inventario` (
   `data_devolucao` date DEFAULT NULL,
   `status` enum('em_posse','devolvido') NOT NULL DEFAULT 'em_posse',
   `observacoes` text DEFAULT NULL,
+  `fotos` text DEFAULT NULL,
   `created_by` int(11) DEFAULT NULL,
   `created_at` datetime DEFAULT current_timestamp(),
   `updated_at` datetime DEFAULT current_timestamp() ON UPDATE current_timestamp(),
@@ -762,8 +764,17 @@ CREATE TABLE IF NOT EXISTS `inventario` (
   KEY `idx_inventario_status` (`status`),
   KEY `idx_inventario_categoria` (`categoria`),
   KEY `idx_inventario_tecnico` (`tecnico_nome`),
+  KEY `idx_inventario_cc` (`cc`),
   KEY `idx_inventario_serial` (`serial`),
   CONSTRAINT `fk_inventario_created_by` FOREIGN KEY (`created_by`) REFERENCES `usuarios` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- inventario_cc_options — Opções gerenciadas de Centro de Custo (CC) do inventário (migration 087)
+CREATE TABLE IF NOT EXISTS `inventario_cc_options` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `valor` varchar(100) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_inventario_cc_valor` (`valor`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- access_logs — Registro de acessos e logins (migration 063)

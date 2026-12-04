@@ -609,4 +609,107 @@ class InventoryControllerTest extends TestCase
         $this->assertTrue($json['success']);
         $this->assertSame(200, http_response_code());
     }
+
+    public function testCcOptionsActionDelegatesToService(): void
+    {
+        $_GET['action'] = 'cc-options';
+
+        $service = $this->createMockService();
+        $service->expects($this->once())
+            ->method('listCcOptions')
+            ->willReturn([
+                'success' => true,
+                'data' => [['id' => 1, 'valor' => 'CC-01', 'in_use' => true]],
+            ]);
+
+        $controller = new InventoryController($service);
+
+        ob_start();
+        $controller->handle('GET');
+        $output = ob_get_clean();
+
+        $json = json_decode($output, true);
+        $this->assertTrue($json['success']);
+        $this->assertCount(1, $json['data']);
+        $this->assertSame('CC-01', $json['data'][0]['valor']);
+        $this->assertSame(200, http_response_code());
+    }
+
+    public function testAddCcOptionActionDelegatesToService(): void
+    {
+        $_GET['action'] = 'add-cc-option';
+        Request::setMockBody(['value' => 'CC-NOVO']);
+
+        $service = $this->createMockService();
+        $service->expects($this->once())
+            ->method('addCcOption')
+            ->with('CC-NOVO')
+            ->willReturn([
+                'success' => true,
+                'message' => 'Centro de custo adicionado com sucesso.',
+                'data' => [['id' => 5, 'valor' => 'CC-NOVO', 'in_use' => false]],
+            ]);
+
+        $controller = new InventoryController($service);
+
+        ob_start();
+        $controller->handle('POST');
+        $output = ob_get_clean();
+
+        $json = json_decode($output, true);
+        $this->assertTrue($json['success']);
+        $this->assertSame(201, http_response_code());
+    }
+
+    public function testDeleteCcOptionActionBlocksInUseWith400(): void
+    {
+        $_GET['action'] = 'delete-cc-option';
+        Request::setMockBody(['id' => 1]);
+
+        $service = $this->createMockService();
+        $service->expects($this->once())
+            ->method('deleteCcOption')
+            ->with(1)
+            ->willReturn([
+                'success' => false,
+                'message' => 'Não é possível excluir: centro de custo em uso por registros.',
+            ]);
+
+        $controller = new InventoryController($service);
+
+        ob_start();
+        $controller->handle('DELETE');
+        $output = ob_get_clean();
+
+        $json = json_decode($output, true);
+        $this->assertFalse($json['success']);
+        $this->assertStringContainsString('em uso', $json['message']);
+        $this->assertSame(400, http_response_code());
+    }
+
+    public function testDeleteCcOptionActionDeletesUnusedWith200(): void
+    {
+        $_GET['action'] = 'delete-cc-option';
+        $_GET['id'] = '2';
+
+        $service = $this->createMockService();
+        $service->expects($this->once())
+            ->method('deleteCcOption')
+            ->with(2)
+            ->willReturn([
+                'success' => true,
+                'message' => 'Centro de custo excluído com sucesso.',
+                'data' => [],
+            ]);
+
+        $controller = new InventoryController($service);
+
+        ob_start();
+        $controller->handle('DELETE');
+        $output = ob_get_clean();
+
+        $json = json_decode($output, true);
+        $this->assertTrue($json['success']);
+        $this->assertSame(200, http_response_code());
+    }
 }

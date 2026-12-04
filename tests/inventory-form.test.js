@@ -83,6 +83,24 @@ describe("Inventory Form — View (app/Views/inventory/form.html)", function () 
     expect(dropdown.classList.contains("hidden")).toBe(true);
   });
 
+  it("contains CC managed dropdown elements and no dark: classes", function () {
+    expect(htmlContent).not.toMatch(/\bdark:[a-zA-Z0-9_\-\[\]#\/]+/);
+    var ccInput = document.getElementById("inventoryCc");
+    var ccTrigger = document.getElementById("inventoryCcTrigger");
+    var ccLabel = document.getElementById("inventoryCcLabel");
+    var ccClear = document.getElementById("inventoryCcClear");
+    var ccDropdown = document.getElementById("inventoryCcDropdown");
+
+    expect(ccInput).not.toBeNull();
+    expect(ccInput.type).toBe("hidden");
+    expect(ccTrigger).not.toBeNull();
+    expect(ccLabel).not.toBeNull();
+    expect(ccClear).not.toBeNull();
+    expect(ccDropdown).not.toBeNull();
+    expect(ccDropdown.classList.contains("managed-dropdown")).toBe(true);
+    expect(ccDropdown.classList.contains("hidden")).toBe(true);
+  });
+
   it("contains required inputs for material, model and serial", function () {
     var material = document.getElementById("inventoryMaterialNome");
     expect(material).not.toBeNull();
@@ -370,6 +388,7 @@ describe("Inventory Form — Controller & Logic (public/js/inventory/form.js)", 
                 id: 15,
                 categoria: "veiculo",
                 tecnico_nome: "Carlos Silva",
+                cc: "CC-001",
                 material_nome: "Fiat Strada",
                 modelo: "1.4 Endurance",
                 serial: "BRA-2E19",
@@ -393,6 +412,8 @@ describe("Inventory Form — Controller & Logic (public/js/inventory/form.js)", 
       expect(document.getElementById("inventoryId").value).toBe("15");
       expect(document.getElementById("inventoryCategoria").value).toBe("veiculo");
       expect(document.getElementById("inventoryTecnicoNome").value).toBe("Carlos Silva");
+      expect(document.getElementById("inventoryCc").value).toBe("CC-001");
+      expect(document.getElementById("inventoryCcLabel").textContent).toBe("CC-001");
       expect(document.getElementById("inventoryMaterialNome").value).toBe("Fiat Strada");
       expect(document.getElementById("inventoryModelo").value).toBe("1.4 Endurance");
       expect(document.getElementById("inventorySerial").value).toBe("BRA-2E19");
@@ -537,6 +558,7 @@ describe("Inventory Form — Controller & Logic (public/js/inventory/form.js)", 
       expect(calledUrl).toContain("route=inventory");
       expect(calledBody.categoria).toBe("veiculo");
       expect(calledBody.tecnico_nome).toBe("Carlos Silva");
+      expect(calledBody.cc).toBeNull();
       expect(calledBody.material_nome).toBe("Fiat Strada");
       expect(calledBody.serial).toBe("BRA-2E19");
       expect(calledBody.data_devolucao).toBeNull();
@@ -665,6 +687,162 @@ describe("Inventory Form — Controller & Logic (public/js/inventory/form.js)", 
       ]);
       expect(errEl.classList.contains("hidden")).toBe(false);
       expect(errEl.textContent).toContain("500 KB");
+    });
+
+    it("sends selected cc in POST body when filled", async function () {
+      document.getElementById("inventoryId").value = "";
+      document.getElementById("inventoryCc").value = "CC-CLIMATIZACAO";
+
+      var calledBody = null;
+      globalThis.fetch = async function (url, opts) {
+        calledBody = JSON.parse(opts.body);
+        return { json: async () => ({ success: true, message: "Item cadastrado com sucesso.", data: { id: 101 } }) };
+      };
+
+      var res = await globalThis.saveInventoryForm({ preventDefault: () => {} });
+      expect(res.success).toBe(true);
+      expect(calledBody.cc).toBe("CC-CLIMATIZACAO");
+    });
+  });
+
+  describe("CC (Centro de Custo) managed dropdown", function () {
+    var ccOptions;
+    var confirmResult;
+
+    beforeEach(function () {
+      ccOptions = [
+        { id: 1, valor: "CC-001", in_use: true },
+        { id: 2, valor: "CC-002", in_use: false },
+      ];
+      confirmResult = true;
+      globalThis.confirmDelete = async function () {
+        return confirmResult;
+      };
+      globalThis.fetch = async function (url, opts) {
+        var method = (opts && opts.method) || "GET";
+        if (url.includes("action=technicians")) {
+          return { json: async () => ({ success: true, data: [] }) };
+        }
+        if (url.includes("action=cc-options")) {
+          return { json: async () => ({ success: true, data: ccOptions.map((o) => ({ ...o })) }) };
+        }
+        if (url.includes("action=add-cc-option") && method === "POST") {
+          var body = JSON.parse(opts.body || "{}");
+          var nextId = ccOptions.length + 10;
+          ccOptions.push({ id: nextId, valor: body.value, in_use: false });
+          return { json: async () => ({ success: true, message: "Centro de custo adicionado com sucesso.", data: ccOptions.map((o) => ({ ...o })) }) };
+        }
+        if (url.includes("action=delete-cc-option") && method === "DELETE") {
+          var delBody = JSON.parse(opts.body || "{}");
+          var target = ccOptions.find((o) => o.id === delBody.id);
+          if (target && target.in_use) {
+            return { json: async () => ({ success: false, message: "Não é possível excluir: centro de custo em uso por registros." }) };
+          }
+          ccOptions = ccOptions.filter((o) => o.id !== delBody.id);
+          return { json: async () => ({ success: true, message: "Centro de custo excluído com sucesso.", data: ccOptions.map((o) => ({ ...o })) }) };
+        }
+        return { json: async () => ({ success: true, data: [] }) };
+      };
+    });
+
+    it("loads options, shows 'em uso' for in_use items and delete button only for unused items", async function () {
+      window.location.hash = "#/inventoryForm";
+      await globalThis.loadInventoryForm();
+
+      var trigger = document.getElementById("inventoryCcTrigger");
+      var dropdown = document.getElementById("inventoryCcDropdown");
+      trigger.click();
+
+      expect(dropdown.classList.contains("hidden")).toBe(false);
+      var rows = dropdown.querySelectorAll("[data-option-value]");
+      expect(rows.length).toBe(2);
+
+      // CC-001 is in_use -> shows 'em uso', no delete button
+      expect(rows[0].textContent).toContain("CC-001");
+      expect(rows[0].textContent).toContain("em uso");
+      expect(rows[0].querySelector(".managed-delete")).toBeNull();
+
+      // CC-002 is unused -> has delete button
+      expect(rows[1].textContent).toContain("CC-002");
+      expect(rows[1].querySelector(".managed-delete")).not.toBeNull();
+    });
+
+    it("selects an option on click, updates hidden input and clears via clear button", async function () {
+      window.location.hash = "#/inventoryForm";
+      await globalThis.loadInventoryForm();
+
+      var trigger = document.getElementById("inventoryCcTrigger");
+      var dropdown = document.getElementById("inventoryCcDropdown");
+      trigger.click();
+
+      var optionRow = dropdown.querySelector('[data-option-value="CC-001"]');
+      optionRow.click();
+
+      expect(document.getElementById("inventoryCc").value).toBe("CC-001");
+      expect(document.getElementById("inventoryCcLabel").textContent).toBe("CC-001");
+      expect(dropdown.classList.contains("hidden")).toBe(true);
+
+      var clearBtn = document.getElementById("inventoryCcClear");
+      expect(clearBtn.classList.contains("hidden")).toBe(false);
+      clearBtn.click();
+
+      expect(document.getElementById("inventoryCc").value).toBe("");
+      expect(document.getElementById("inventoryCcLabel").textContent).toContain("Selecione");
+      expect(clearBtn.classList.contains("hidden")).toBe(true);
+    });
+
+    it("adds a new CC option via inline add input and selects it", async function () {
+      window.location.hash = "#/inventoryForm";
+      await globalThis.loadInventoryForm();
+
+      var trigger = document.getElementById("inventoryCcTrigger");
+      var dropdown = document.getElementById("inventoryCcDropdown");
+      trigger.click();
+
+      dropdown.querySelector(".managed-add-row").click();
+      var addInputRow = dropdown.querySelector(".managed-add-input");
+      expect(addInputRow.classList.contains("hidden")).toBe(false);
+
+      var input = addInputRow.querySelector("input");
+      input.value = "CC-003";
+      dropdown.querySelector(".managed-add-confirm").click();
+
+      await new Promise((r) => setTimeout(r, 10));
+
+      expect(ccOptions.some((o) => o.valor === "CC-003")).toBe(true);
+      expect(document.getElementById("inventoryCc").value).toBe("CC-003");
+      expect(document.getElementById("inventoryCcLabel").textContent).toBe("CC-003");
+      expect(toastCalls.some((t) => t.type === "success")).toBe(true);
+    });
+
+    it("deletes unused CC option after confirmation and keeps dropdown open", async function () {
+      window.location.hash = "#/inventoryForm";
+      await globalThis.loadInventoryForm();
+
+      var trigger = document.getElementById("inventoryCcTrigger");
+      var dropdown = document.getElementById("inventoryCcDropdown");
+      trigger.click();
+
+      var delBtn = dropdown.querySelector('.managed-delete[data-option-id="2"]');
+      expect(delBtn).not.toBeNull();
+      delBtn.click();
+
+      await new Promise((r) => setTimeout(r, 10));
+
+      expect(ccOptions.some((o) => o.id === 2)).toBe(false);
+      expect(dropdown.classList.contains("hidden")).toBe(false);
+      expect(dropdown.querySelectorAll("[data-option-value]").length).toBe(1);
+      expect(toastCalls.some((t) => t.type === "success")).toBe(true);
+    });
+
+    it("shows error toast when backend rejects deleting an option in use", async function () {
+      window.location.hash = "#/inventoryForm";
+      await globalThis.loadInventoryForm();
+
+      await globalThis.deleteCcOption(1, "CC-001");
+
+      expect(ccOptions.some((o) => o.id === 1)).toBe(true);
+      expect(toastCalls.some((t) => t.type === "error" && t.msg.includes("em uso"))).toBe(true);
     });
   });
 });

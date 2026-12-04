@@ -207,6 +207,17 @@ describe("Inventory List — View (app/Views/inventory/list.html)", function () 
     expect(checkAll).not.toBeNull();
     expect(checkAll.type).toBe("checkbox");
   });
+
+  it("contains CC column header immediately after Técnico Responsável and before Retirada", function () {
+    var headers = Array.from(document.querySelectorAll("#inventoryTable thead th")).map((th) => th.textContent.trim());
+    var techIdx = headers.indexOf("Técnico Responsável");
+    var ccIdx = headers.indexOf("CC");
+    var retiradaIdx = headers.indexOf("Retirada");
+
+    expect(techIdx).toBeGreaterThan(-1);
+    expect(ccIdx).toBe(techIdx + 1);
+    expect(retiradaIdx).toBe(ccIdx + 1);
+  });
 });
 
 describe("Inventory List — Controller & Logic (public/js/inventory/list.js)", function () {
@@ -325,6 +336,7 @@ describe("Inventory List — Controller & Logic (public/js/inventory/list.js)", 
           modelo: "1.4 Endurance",
           serial: "BRA-2E19",
           tecnico_nome: "Carlos Silva",
+          cc: "CC-001",
           data_retirada: "2026-09-01",
           data_devolucao: null,
           status: "em_posse",
@@ -374,6 +386,7 @@ describe("Inventory List — Controller & Logic (public/js/inventory/list.js)", 
       expect(rows[0].textContent).toContain("Fiat Strada");
       expect(rows[0].textContent).toContain("BRA-2E19");
       expect(rows[0].textContent).toContain("Carlos Silva");
+      expect(rows[0].textContent).toContain("CC-001");
       expect(rows[0].textContent).toContain("01/09/2026");
       expect(rows[0].textContent).toContain("Em posse");
 
@@ -425,6 +438,7 @@ describe("Inventory List — Controller & Logic (public/js/inventory/list.js)", 
           modelo: '<b>Bold</b>',
           serial: '<img src=x onerror=alert(1)>',
           tecnico_nome: 'O"Reilly',
+          cc: '<script>ccXss()</script>',
           data_retirada: "2026-09-01",
           data_devolucao: null,
           status: "em_posse",
@@ -597,6 +611,7 @@ describe("Inventory List — Controller & Logic (public/js/inventory/list.js)", 
                 modelo: "1.4 Endurance",
                 serial: "BRA2E19",
                 tecnico_nome: "Carlos Silva",
+                cc: "CC-001",
                 data_retirada: "2026-09-01",
                 data_devolucao: null,
                 status: "em_posse",
@@ -617,7 +632,7 @@ describe("Inventory List — Controller & Logic (public/js/inventory/list.js)", 
       expect(downloadCsvCalls.length).toBe(1);
       var call = downloadCsvCalls[0];
       expect(call.filename).toBe("inventario_Strada.csv");
-      expect(call.header).toContain("ID;Categoria;Material;Modelo;Serial ou Placa;Técnico Responsável;Data de Retirada;Data de Devolução;Status;Observações");
+      expect(call.header).toContain("ID;Categoria;Material;Modelo;Serial ou Placa;Técnico Responsável;CC;Data de Retirada;Data de Devolução;Status;Observações");
       expect(call.rows.length).toBe(1);
 
       var row = call.rows[0];
@@ -627,10 +642,11 @@ describe("Inventory List — Controller & Logic (public/js/inventory/list.js)", 
       expect(row[3]).toBe("1.4 Endurance");
       expect(row[4]).toBe("BRA2E19");
       expect(row[5]).toBe("Carlos Silva");
-      expect(row[6]).toBe("2026-09-01");
-      expect(row[7]).toBe("");
-      expect(row[8]).toBe("Em posse");
-      expect(row[9]).toBe("Sem avarias");
+      expect(row[6]).toBe("CC-001");
+      expect(row[7]).toBe("2026-09-01");
+      expect(row[8]).toBe("");
+      expect(row[9]).toBe("Em posse");
+      expect(row[10]).toBe("Sem avarias");
     });
 
     it("shows error toast if no items found to export", async function () {

@@ -515,4 +515,144 @@ class InventoryServiceTest extends TestCase
         @unlink($filePath);
         @rmdir($tmpDir);
     }
+
+    // --- CC (Centro de Custo) tests ---
+
+    public function testCreateAndUpdateNormalizeCc(): void
+    {
+        $mockRepo = $this->createMockRepo();
+        $payload = $this->validPayload();
+        $payload['cc'] = '   ';
+
+        $mockRepo->expects($this->once())
+            ->method('create')
+            ->with($this->callback(fn($d) => $d['cc'] === null), 1)
+            ->willReturn(50);
+
+        $service = new InventoryService($mockRepo);
+        $res = $service->create($payload, 1);
+        $this->assertTrue($res['success']);
+    }
+
+    public function testCreateTruncatesCcAt100Characters(): void
+    {
+        $mockRepo = $this->createMockRepo();
+        $payload = $this->validPayload();
+        $payload['cc'] = str_repeat('Á', 120);
+
+        $mockRepo->expects($this->once())
+            ->method('create')
+            ->with($this->callback(fn($d) => mb_strlen($d['cc'], 'UTF-8') === 100), 1)
+            ->willReturn(51);
+
+        $service = new InventoryService($mockRepo);
+        $res = $service->create($payload, 1);
+        $this->assertTrue($res['success']);
+    }
+
+    public function testListCcOptionsReturnsRepositoryOptions(): void
+    {
+        $expected = [
+            ['id' => 1, 'valor' => 'CC-01', 'in_use' => true],
+            ['id' => 2, 'valor' => 'CC-02', 'in_use' => false],
+        ];
+        $mockRepo = $this->createMockRepo();
+        $mockRepo->expects($this->once())->method('listCcOptions')->willReturn($expected);
+
+        $service = new InventoryService($mockRepo);
+        $res = $service->listCcOptions();
+
+        $this->assertTrue($res['success']);
+        $this->assertSame($expected, $res['data']);
+    }
+
+    public function testAddCcOptionRejectsEmptyValue(): void
+    {
+        $mockRepo = $this->createMockRepo();
+        $mockRepo->expects($this->never())->method('addCcOption');
+
+        $service = new InventoryService($mockRepo);
+        $res = $service->addCcOption('   ');
+
+        $this->assertFalse($res['success']);
+        $this->assertStringContainsString('obrigatório', $res['message']);
+    }
+
+    public function testAddCcOptionTrimsTruncatesAndReturnsUpdatedList(): void
+    {
+        $mockRepo = $this->createMockRepo();
+        $mockRepo->expects($this->once())
+            ->method('addCcOption')
+            ->with('CC-HVAC')
+            ->willReturn(true);
+        $mockRepo->expects($this->once())
+            ->method('listCcOptions')
+            ->willReturn([['id' => 3, 'valor' => 'CC-HVAC', 'in_use' => false]]);
+
+        $service = new InventoryService($mockRepo);
+        $res = $service->addCcOption('  CC-HVAC  ');
+
+        $this->assertTrue($res['success']);
+        $this->assertCount(1, $res['data']);
+        $this->assertSame('CC-HVAC', $res['data'][0]['valor']);
+    }
+
+    public function testDeleteCcOptionBlocksWhenInUse(): void
+    {
+        $mockRepo = $this->createMockRepo();
+        $mockRepo->expects($this->once())
+            ->method('findCcOptionById')
+            ->with(1)
+            ->willReturn(['id' => 1, 'valor' => 'CC-01']);
+        $mockRepo->expects($this->once())
+            ->method('ccOptionInUse')
+            ->with('CC-01')
+            ->willReturn(true);
+        $mockRepo->expects($this->never())->method('deleteCcOption');
+
+        $service = new InventoryService($mockRepo);
+        $res = $service->deleteCcOption(1);
+
+        $this->assertFalse($res['success']);
+        $this->assertStringContainsString('em uso', $res['message']);
+    }
+
+    public function testDeleteCcOptionRejectsUnknownId(): void
+    {
+        $mockRepo = $this->createMockRepo();
+        $mockRepo->expects($this->once())->method('findCcOptionById')->with(999)->willReturn(null);
+        $mockRepo->expects($this->never())->method('deleteCcOption');
+
+        $service = new InventoryService($mockRepo);
+        $res = $service->deleteCcOption(999);
+
+        $this->assertFalse($res['success']);
+        $this->assertStringContainsString('não encontrado', $res['message']);
+    }
+
+    public function testDeleteCcOptionDeletesWhenUnused(): void
+    {
+        $mockRepo = $this->createMockRepo();
+        $mockRepo->expects($this->once())
+            ->method('findCcOptionById')
+            ->with(2)
+            ->willReturn(['id' => 2, 'valor' => 'CC-02']);
+        $mockRepo->expects($this->once())
+            ->method('ccOptionInUse')
+            ->with('CC-02')
+            ->willReturn(false);
+        $mockRepo->expects($this->once())
+            ->method('deleteCcOption')
+            ->with(2)
+            ->willReturn(true);
+        $mockRepo->expects($this->once())
+            ->method('listCcOptions')
+            ->willReturn([]);
+
+        $service = new InventoryService($mockRepo);
+        $res = $service->deleteCcOption(2);
+
+        $this->assertTrue($res['success']);
+        $this->assertSame([], $res['data']);
+    }
 }

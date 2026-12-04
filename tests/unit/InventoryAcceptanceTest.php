@@ -57,6 +57,7 @@ class InventoryAcceptanceTest extends TestCase
             'id',
             'categoria',
             'tecnico_nome',
+            'cc',
             'material_nome',
             'modelo',
             'serial',
@@ -98,7 +99,27 @@ class InventoryAcceptanceTest extends TestCase
         $this->assertArrayHasKey('idx_inventario_status', $indexes);
         $this->assertArrayHasKey('idx_inventario_categoria', $indexes);
         $this->assertArrayHasKey('idx_inventario_tecnico', $indexes);
+        $this->assertArrayHasKey('idx_inventario_cc', $indexes);
         $this->assertArrayHasKey('idx_inventario_serial', $indexes);
+
+        // Check inventario_cc_options table
+        $ccRes = $this->db->query("DESCRIBE inventario_cc_options");
+        $this->assertNotFalse($ccRes, "Failed to describe inventario_cc_options table: " . $this->db->error);
+        $ccColumns = [];
+        while ($row = $ccRes->fetch_assoc()) {
+            $ccColumns[$row['Field']] = $row;
+        }
+        $this->assertArrayHasKey('id', $ccColumns);
+        $this->assertArrayHasKey('valor', $ccColumns);
+
+        $ccIdxRes = $this->db->query("SHOW INDEX FROM inventario_cc_options");
+        $this->assertNotFalse($ccIdxRes);
+        $ccIndexes = [];
+        while ($idx = $ccIdxRes->fetch_assoc()) {
+            $ccIndexes[$idx['Key_name']] = true;
+        }
+        $this->assertArrayHasKey('PRIMARY', $ccIndexes);
+        $this->assertArrayHasKey('uq_inventario_cc_valor', $ccIndexes);
     }
 
     /**

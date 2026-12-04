@@ -722,6 +722,34 @@ button:disabled { cursor: not-allowed; }
   border-color: #3b4459 !important;
 }
 
+/* Inventory CC Managed Dropdown (dark mode) */
+.dark #inventoryCcTrigger {
+  background-color: #151924 !important;
+  border-color: #3b4459 !important;
+  color: #e2e8f0 !important;
+}
+.dark #inventoryCcLabel.text-slate-800 {
+  color: #e2e8f0 !important;
+}
+.dark #inventoryCcDropdown {
+  background-color: #1a1f2e !important;
+  border-color: #3b4459 !important;
+}
+.dark #inventoryCcDropdown [data-option-value].text-slate-700 {
+  color: #cbd5e1 !important;
+}
+.dark #inventoryCcDropdown [data-option-value].hover\:bg-slate-100:hover {
+  background-color: #1e2536 !important;
+}
+.dark #inventoryCcDropdown .managed-add-row:hover {
+  background-color: #1e2536 !important;
+}
+.dark #inventoryCcDropdown .managed-add-input input {
+  background-color: #151924 !important;
+  border-color: #3b4459 !important;
+  color: #e2e8f0 !important;
+}
+
 /* Planned Activity & Shared Modals (dark mode) */
 .dark .drag-handle svg {
   color: #64748b !important;
