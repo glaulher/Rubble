@@ -33,12 +33,16 @@ function formatMinutesToHhmm(totalMin) {
   return `${h}:${m}`;
 }
 
-function buildRowActionsHtml(editAttrs, deleteAttrs) {
+function buildRowActionsHtml(editAttrs, deleteAttrs, statusConfig = null) {
+  const admin = isAdminUser();
   const editHtml = iconButtonHtml('edit', 'Editar', editAttrs);
-  const delHtml = isAdminUser()
+  const statusHtml = statusConfig
+    ? iconButtonHtml('status', statusConfig.tooltip, statusConfig.attrs, admin ? undefined : 'right')
+    : '';
+  const delHtml = admin
     ? iconButtonHtml('delete', 'Excluir', { ...deleteAttrs, 'data-role': 'admin' }, 'right')
     : '';
-  return `<div class="flex items-center justify-end gap-1.5">${editHtml}${delHtml}</div>`;
+  return `<div class="flex items-center justify-end gap-1.5">${editHtml}${statusHtml}${delHtml}</div>`;
 }
 
 function buildPlantaoUrl(paramsObj) {
@@ -467,7 +471,11 @@ function renderControleTable(rows) {
         <td class="px-4 py-3 text-right whitespace-nowrap">
           ${buildRowActionsHtml(
             { 'data-action': 'edit-controle', 'data-colab-id': r.colaborador_id, 'data-role': 'admin coordenador gerente administrativo' },
-            { 'data-action': 'delete-controle', 'data-colab-id': r.colaborador_id, 'data-colab-nome': r.nome }
+            { 'data-action': 'delete-controle', 'data-colab-id': r.colaborador_id, 'data-colab-nome': r.nome },
+            {
+              tooltip: r.lancado ? 'Marcar como pendente' : 'Marcar como lançado',
+              attrs: { 'data-action': 'toggle-lancado', 'data-colab-id': r.colaborador_id, 'data-role': 'admin coordenador gerente administrativo' },
+            }
           )}
         </td>
       </tr>

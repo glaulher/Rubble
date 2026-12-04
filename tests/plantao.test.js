@@ -345,6 +345,12 @@ describe('Plantão & Controle de H.E. / Sobreaviso (#/plantao)', () => {
       expect(delBtn).not.toBeNull();
       expect(delBtn.innerHTML).toContain('<svg');
 
+      // Botão de alterar status deve existir na coluna Ações
+      const actionsCell = delBtn.closest('td');
+      const statusActionBtn = actionsCell.querySelector('button[data-action="toggle-lancado"][data-colab-id="9"]');
+      expect(statusActionBtn).not.toBeNull();
+      expect(statusActionBtn.className).toContain('bg-amber-100');
+
       // Alterar ciclo para personalizado dispara filtro com datas
       const tipoCiclo = document.getElementById('plantaoTipoCiclo');
       tipoCiclo.value = 'custom';
