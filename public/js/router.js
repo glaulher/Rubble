@@ -31,7 +31,7 @@ import { initDiarioList } from '/public/js/diario/list.js?v=69';
 import { initTeams } from '/public/js/teams/list.js?v=2';
 import { initPublicSign } from '/public/js/termo/public-sign.js?v=33';
 import { initHoras } from '/public/js/horas/horas-ui.js?v=70';
-import { initPlantao } from '/public/js/plantao/plantao-ui.js?v=4';
+import { initPlantao } from '/public/js/plantao/plantao-ui.js?v=5';
 
 const VIEW_VERSION = 78;
 

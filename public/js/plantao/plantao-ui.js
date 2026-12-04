@@ -1,7 +1,7 @@
 import { apiFetch, applyRoleVisibility, getUser } from '/public/js/core/auth.js';
 import { escapeHtml } from '/public/js/core/utils.js';
 import { showToast, confirmDelete } from '/public/js/core/dom.js';
-import { iconButtonHtml } from '/public/js/components/button.js';
+import { iconButtonHtml } from '/public/js/components/button.js?v=2';
 import { debounce } from '/public/js/components/infinite-scroll.js';
 
 const PLANTAO_API_BASE = '/app/api/index.php';
@@ -37,7 +37,7 @@ function buildRowActionsHtml(editAttrs, deleteAttrs, statusConfig = null) {
   const admin = isAdminUser();
   const editHtml = iconButtonHtml('edit', 'Editar', editAttrs);
   const statusHtml = statusConfig
-    ? iconButtonHtml('status', statusConfig.tooltip, statusConfig.attrs, admin ? undefined : 'right')
+    ? iconButtonHtml(statusConfig.type || 'status', statusConfig.tooltip, statusConfig.attrs, admin ? undefined : 'right')
     : '';
   const delHtml = admin
     ? iconButtonHtml('delete', 'Excluir', { ...deleteAttrs, 'data-role': 'admin' }, 'right')
@@ -473,7 +473,8 @@ function renderControleTable(rows) {
             { 'data-action': 'edit-controle', 'data-colab-id': r.colaborador_id, 'data-role': 'admin coordenador gerente administrativo' },
             { 'data-action': 'delete-controle', 'data-colab-id': r.colaborador_id, 'data-colab-nome': r.nome },
             {
-              tooltip: r.lancado ? 'Marcar como pendente' : 'Marcar como lançado',
+              type: r.lancado ? 'unlaunch' : 'launch',
+              tooltip: r.lancado ? 'Desmarcar lançamento' : 'Marcar como lançado',
               attrs: { 'data-action': 'toggle-lancado', 'data-colab-id': r.colaborador_id, 'data-role': 'admin coordenador gerente administrativo' },
             }
           )}

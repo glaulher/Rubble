@@ -319,6 +319,21 @@ describe('Plantão & Controle de H.E. / Sobreaviso (#/plantao)', () => {
                 sobreaviso_efetivo_fmt: '40:00',
                 lancado: false,
               },
+              {
+                colaborador_id: 10,
+                matricula: '110',
+                nome: 'Marcos Paulo',
+                cc: '3010',
+                funcao: 'Técnico',
+                he_calculada_min: 120,
+                he_calculada_fmt: '02:00',
+                total_horas_efetivo_fmt: '02:00',
+                sobreaviso_calculado_min: 960,
+                sobreaviso_calculado_fmt: '16:00',
+                sobreaviso_efetivo_min: 960,
+                sobreaviso_efetivo_fmt: '16:00',
+                lancado: true,
+              },
             ],
           }),
         };
@@ -345,11 +360,19 @@ describe('Plantão & Controle de H.E. / Sobreaviso (#/plantao)', () => {
       expect(delBtn).not.toBeNull();
       expect(delBtn.innerHTML).toContain('<svg');
 
-      // Botão de alterar status deve existir na coluna Ações
+      // Botão de alterar status deve mudar cor, ícone e tooltip conforme estado (Pendente vs Lançado)
       const actionsCell = delBtn.closest('td');
       const statusActionBtn = actionsCell.querySelector('button[data-action="toggle-lancado"][data-colab-id="9"]');
       expect(statusActionBtn).not.toBeNull();
-      expect(statusActionBtn.className).toContain('bg-amber-100');
+      expect(statusActionBtn.className).toContain('bg-emerald-100');
+      expect(statusActionBtn.innerHTML).toContain('20 6 9 17 4 12');
+      expect(statusActionBtn.parentElement.textContent).toContain('Marcar como lançado');
+
+      const launchedBtn = document.querySelector('td:last-child button[data-action="toggle-lancado"][data-colab-id="10"]');
+      expect(launchedBtn).not.toBeNull();
+      expect(launchedBtn.className).toContain('bg-amber-100');
+      expect(launchedBtn.innerHTML).toContain('9 14 4 9 9 4');
+      expect(launchedBtn.parentElement.textContent).toContain('Desmarcar lançamento');
 
       // Alterar ciclo para personalizado dispara filtro com datas
       const tipoCiclo = document.getElementById('plantaoTipoCiclo');

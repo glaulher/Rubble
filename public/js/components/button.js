@@ -8,7 +8,9 @@ var ICON_COLORS = {
   plan:   { bg: 'bg-yellow-100', hover: 'hover:bg-yellow-200', text: 'text-yellow-600' },
   termo:  { bg: 'bg-sky-100',    hover: 'hover:bg-sky-200',    text: 'text-sky-700' },
   baixa:  { bg: 'bg-blue-100',   hover: 'hover:bg-blue-200',   text: 'text-blue-600' },
-  photos: { bg: 'bg-violet-100', hover: 'hover:bg-violet-200', text: 'text-violet-700' }
+  photos: { bg: 'bg-violet-100', hover: 'hover:bg-violet-200', text: 'text-violet-700' },
+  launch:   { bg: 'bg-emerald-100', hover: 'hover:bg-emerald-200', text: 'text-emerald-700' },
+  unlaunch: { bg: 'bg-amber-100',   hover: 'hover:bg-amber-200',   text: 'text-amber-700' }
 };
 
 var ICON_SVG = {
@@ -18,7 +20,9 @@ var ICON_SVG = {
   plan: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>',
   termo: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>',
   baixa: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>',
-  photos: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>'
+  photos: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>',
+  launch: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+  unlaunch: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>'
 };
 
 var BUTTON_STYLES = {
