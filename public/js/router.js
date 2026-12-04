@@ -28,11 +28,12 @@ import { loadInventoryForm } from '/public/js/inventory/form.js?v=34';
 import { initAdminAudit } from '/public/js/admin/audit.js';
 import { initPreditivaParse } from '/public/js/preditiva-parse/preditiva-parse.js';
 import { initDiarioList } from '/public/js/diario/list.js?v=69';
-import { initTeams } from '/public/js/teams/list.js';
+import { initTeams } from '/public/js/teams/list.js?v=2';
 import { initPublicSign } from '/public/js/termo/public-sign.js?v=33';
 import { initHoras } from '/public/js/horas/horas-ui.js?v=70';
+import { initPlantao } from '/public/js/plantao/plantao-ui.js?v=1';
 
-const VIEW_VERSION = 75;
+const VIEW_VERSION = 77;
 
 export async function loadPage(url) {
   try {
@@ -256,6 +257,13 @@ export async function router() {
     |--------------------------------------------------------------------------
     */
     html = await loadPage("/app/Views/horas/index.html?v=" + VIEW_VERSION);
+  } else if (hash === "#/plantao" || hash === "#plantao" || hash.startsWith("#/plantao?") || hash.startsWith("#plantao?")) {
+    /*
+    |--------------------------------------------------------------------------
+    | PLANTÃO & CONTROLE DE H.E. / SOBREAVISO
+    |--------------------------------------------------------------------------
+    */
+    html = await loadPage("/app/Views/plantao/index.html?v=" + VIEW_VERSION);
   } else if (hash.startsWith("#/inventoryForm") || hash.startsWith("#inventoryForm")) {
     /*
     |--------------------------------------------------------------------------
@@ -372,6 +380,8 @@ export async function router() {
       initPreditivaParse();
     } else if (hash === "#/horas" || hash === "#horas" || hash.startsWith("#/horas?") || hash.startsWith("#horas?")) {
       initHoras();
+    } else if (hash === "#/plantao" || hash === "#plantao" || hash.startsWith("#/plantao?") || hash.startsWith("#plantao?")) {
+      initPlantao();
     } else if (hash.startsWith("#/inventoryForm") || hash.startsWith("#inventoryForm")) {
       loadInventoryForm();
     } else if (hash === "#/inventory" || hash === "#inventory" || hash.startsWith("#/inventory?") || hash.startsWith("#inventory?")) {

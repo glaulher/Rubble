@@ -59,6 +59,7 @@ class TeamService
         $placa = isset($data['placa']) && trim((string) $data['placa']) !== '' ? mb_strtoupper(trim((string) $data['placa'])) : null;
         $veiculo = isset($data['veiculo']) && trim((string) $data['veiculo']) !== '' ? trim((string) $data['veiculo']) : null;
         $contrato = isset($data['contrato']) && trim((string) $data['contrato']) !== '' ? trim((string) $data['contrato']) : null;
+        $contato = isset($data['contato']) && trim((string) $data['contato']) !== '' ? trim((string) $data['contato']) : null;
         $active = isset($data['ativo']) ? (int) $data['ativo'] : (isset($data['active']) ? (int) $data['active'] : 1);
 
         return [
@@ -67,6 +68,7 @@ class TeamService
             'placa' => $placa,
             'veiculo' => $veiculo,
             'contrato' => $contrato,
+            'contato' => $contato,
             'ativo' => $active,
         ];
     }
@@ -91,6 +93,9 @@ class TeamService
         }
         if (!empty($data['contrato']) && mb_strlen($data['contrato']) > 50) {
             throw new Exception('Contrato não pode ter mais de 50 caracteres');
+        }
+        if (!empty($data['contato']) && mb_strlen($data['contato']) > 50) {
+            throw new Exception('Contato não pode ter mais de 50 caracteres');
         }
     }
 }

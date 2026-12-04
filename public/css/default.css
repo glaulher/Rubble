@@ -786,3 +786,73 @@ button:disabled { cursor: not-allowed; }
   background-color: rgba(153, 27, 27, 0.5) !important;
 }
 
+/* =========================================================
+ * PLANTÃO & CONTROLE H.E. / SOBREAVISO (DARK MODE)
+ * ========================================================= */
+.dark .plantao-card,
+.dark .plantao-modal {
+  background-color: #1a1f2e !important;
+  border-color: #3b4459 !important;
+  color: #e2e8f0 !important;
+}
+
+.dark .plantao-card h2,
+.dark .plantao-card .text-slate-900 {
+  color: #f1f5f9 !important;
+}
+
+.dark .plantao-muted {
+  color: #94a3b8 !important;
+}
+
+.dark .plantao-border {
+  border-color: #3b4459 !important;
+}
+
+.dark .plantao-input {
+  background-color: #161b26 !important;
+  border-color: #3b4459 !important;
+  color: #f1f5f9 !important;
+}
+
+.dark .plantao-input::placeholder {
+  color: #64748b !important;
+}
+
+.dark .plantao-table th,
+.dark .plantao-th-row {
+  background-color: #151924 !important;
+  color: #cbd5e1 !important;
+  border-color: #3b4459 !important;
+}
+
+.dark .plantao-tbody {
+  background-color: #1a1f2e !important;
+  border-color: #3b4459 !important;
+}
+
+.dark .plantao-tbody td {
+  color: #cbd5e1 !important;
+}
+
+.dark .plantao-tr-row:hover {
+  background-color: #1e2536 !important;
+}
+
+.dark .plantao-bg-box {
+  background-color: #151924 !important;
+  border-color: #3b4459 !important;
+  color: #cbd5e1 !important;
+}
+
+.dark .plantao-btn-secondary {
+  border-color: #3b4459 !important;
+  color: #cbd5e1 !important;
+  background-color: #161b26 !important;
+}
+
+.dark .plantao-btn-secondary:hover {
+  background-color: #1e2536 !important;
+}
+
+

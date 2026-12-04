@@ -644,6 +644,55 @@ $router->addRoute('horas', 'GET', function () {
     }
 });
 
+// Plantão & Controle de H.E. / Sobreaviso
+$router->addRoute('plantao', 'GET', function () {
+    $action = $_GET['action'] ?? 'controle';
+    $controller = new \App\Api\Controllers\PlantaoController();
+    if ($action === 'controle') {
+        $controller->getControle();
+    } elseif ($action === 'escalas') {
+        $controller->getEscalas();
+    } elseif ($action === 'opcoes') {
+        $controller->getOptions();
+    } else {
+        \App\Api\Helpers\Response::error('Ação não encontrada', 404);
+    }
+})->addRoute('plantao', 'POST', function () use ($auth) {
+    $action = $_GET['action'] ?? '';
+    $controller = new \App\Api\Controllers\PlantaoController();
+    if ($action === 'controle') {
+        $controller->saveControle(null, $auth->getUser());
+    } elseif ($action === 'escala') {
+        $controller->saveEscala(null, $auth->getUser());
+    } elseif ($action === 'especial') {
+        $controller->saveEspecial(null, $auth->getUser());
+    } else {
+        \App\Api\Helpers\Response::error('Ação não encontrada', 404);
+    }
+})->addRoute('plantao', 'PUT', function () use ($auth) {
+    $action = $_GET['action'] ?? '';
+    $controller = new \App\Api\Controllers\PlantaoController();
+    if ($action === 'controle') {
+        $controller->saveControle(null, $auth->getUser());
+    } elseif ($action === 'escala') {
+        $controller->updateEscala();
+    } elseif ($action === 'especial') {
+        $controller->updateEspecial();
+    } else {
+        \App\Api\Helpers\Response::error('Ação não encontrada', 404);
+    }
+})->addRoute('plantao', 'DELETE', function () {
+    $action = $_GET['action'] ?? '';
+    $controller = new \App\Api\Controllers\PlantaoController();
+    if ($action === 'escala') {
+        $controller->deleteEscala();
+    } elseif ($action === 'especial') {
+        $controller->deleteEspecial();
+    } else {
+        \App\Api\Helpers\Response::error('Ação não encontrada', 404);
+    }
+});
+
 // Dispatch
 try {
     $router->dispatch($route, $method);

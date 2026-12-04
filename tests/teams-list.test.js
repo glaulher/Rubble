@@ -41,8 +41,8 @@ globalThis.confirmDelete = async function (title, msg, name) {
 globalThis.invalidateTeamCache = function () {};
 
 const mockTeams = [
-  { id: 1, nome: "Alpha Team", tecnico: "João Silva", placa: "TBO-9J41", veiculo: "Kangoo", contrato: "ARCON", ativo: 1, created_at: "2026-10-23 10:00:00" },
-  { id: 2, nome: "Beta Team", tecnico: "Carlos Pereira", placa: "KOY-5F34", veiculo: "Duster", contrato: "SUBCONTRATADA", ativo: 0, created_at: "2026-10-23 11:00:00" },
+  { id: 1, nome: "Alpha Team", tecnico: "João Silva", placa: "TBO-9J41", veiculo: "Kangoo", contrato: "ARCON", contato: "11 99999-1111", ativo: 1, created_at: "2026-10-23 10:00:00" },
+  { id: 2, nome: "Beta Team", tecnico: "Carlos Pereira", placa: "KOY-5F34", veiculo: "Duster", contrato: "SUBCONTRATADA", contato: "11 98888-2222", ativo: 0, created_at: "2026-10-23 11:00:00" },
 ];
 
 let lastFetchRequest = null;
@@ -123,7 +123,7 @@ describe("Teams List — Navigation and Action Listeners", () => {
     expect(deleteCalls[0].name).toBe("Beta Team");
   });
 
-  it("renders new columns (tecnico, placa, veiculo, contrato) in table rows", async () => {
+  it("renders new columns (tecnico, placa, veiculo, contrato, contato) in table rows", async () => {
     await initTeams();
 
     const row = document.querySelector('tr[data-team-id="1"]');
@@ -132,9 +132,10 @@ describe("Teams List — Navigation and Action Listeners", () => {
     expect(row.textContent).toContain("TBO-9J41");
     expect(row.textContent).toContain("Kangoo");
     expect(row.textContent).toContain("ARCON");
+    expect(row.textContent).toContain("11 99999-1111");
   });
 
-  it("populates modal with tecnico, placa, veiculo, contrato on edit and sends on save", async () => {
+  it("populates modal with tecnico, placa, veiculo, contrato, contato on edit and sends on save", async () => {
     await initTeams();
 
     const editBtn = document.querySelector('button[data-action="edit-team"][data-team-id="1"]');
@@ -144,9 +145,11 @@ describe("Teams List — Navigation and Action Listeners", () => {
     expect(document.getElementById("teamModalPlaca").value).toBe("TBO-9J41");
     expect(document.getElementById("teamModalVeiculo").value).toBe("Kangoo");
     expect(document.getElementById("teamModalContrato").value).toBe("ARCON");
+    expect(document.getElementById("teamModalContato").value).toBe("11 99999-1111");
 
-    // Change vehicle and save
+    // Change vehicle and contato and save
     document.getElementById("teamModalVeiculo").value = "Fiorino";
+    document.getElementById("teamModalContato").value = "11 97777-3333";
     const saveBtn = document.querySelector('button[data-action="save-team"]');
     await saveBtn.click();
 
@@ -156,5 +159,6 @@ describe("Teams List — Navigation and Action Listeners", () => {
     expect(sentBody.placa).toBe("TBO-9J41");
     expect(sentBody.veiculo).toBe("Fiorino");
     expect(sentBody.contrato).toBe("ARCON");
+    expect(sentBody.contato).toBe("11 97777-3333");
   });
 });

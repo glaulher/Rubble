@@ -36,7 +36,8 @@ async function loadTeams() {
             || (item.tecnico || '').toLowerCase().includes(s)
             || (item.placa || '').toLowerCase().includes(s)
             || (item.veiculo || '').toLowerCase().includes(s)
-            || (item.contrato || '').toLowerCase().includes(s);
+            || (item.contrato || '').toLowerCase().includes(s)
+            || (item.contato || '').toLowerCase().includes(s);
         })
       : all;
     renderTeams();
@@ -74,6 +75,7 @@ function renderTeams() {
       : '<span class="text-slate-400">-</span>';
     const veiculo = team.veiculo ? escapeHtml(team.veiculo) : '<span class="text-slate-400">-</span>';
     const contrato = team.contrato ? escapeHtml(team.contrato) : '<span class="text-slate-400">-</span>';
+    const contato = team.contato ? escapeHtml(team.contato) : '<span class="text-slate-400">-</span>';
 
     return '<tr data-team-id="' + team.id + '">' +
       '<td class="px-4 py-4 text-slate-900 font-medium">' + escapeHtml(teamName) + '</td>' +
@@ -81,6 +83,7 @@ function renderTeams() {
       '<td class="px-4 py-4">' + placa + '</td>' +
       '<td class="hidden sm:table-cell px-4 py-4 text-slate-600">' + veiculo + '</td>' +
       '<td class="hidden md:table-cell px-4 py-4 text-slate-600">' + contrato + '</td>' +
+      '<td class="hidden lg:table-cell px-4 py-4 text-slate-600">' + contato + '</td>' +
       '<td class="px-4 py-4">' + statusBadge + '</td>' +
       '<td class="px-4 py-4 text-right">' +
         '<div class="flex items-center justify-end gap-2">' +
@@ -163,6 +166,8 @@ function openModal(team = null) {
   if (veiculoEl) veiculoEl.value = team ? (team.veiculo || '') : '';
   const contratoEl = document.getElementById('teamModalContrato');
   if (contratoEl) contratoEl.value = team ? (team.contrato || '') : '';
+  const contatoEl = document.getElementById('teamModalContato');
+  if (contatoEl) contatoEl.value = team ? (team.contato || '') : '';
   document.getElementById('teamModalAtivo').checked = team ? (team.ativo == 1 || team.active == 1) : true;
   document.getElementById('teamModalTitle').textContent = team ? 'Editar Equipe' : 'Nova Equipe';
   document.getElementById('teamModal').classList.remove('hidden');
@@ -189,6 +194,8 @@ async function saveTeam() {
   const veiculo   = veiculoEl ? veiculoEl.value.trim() : '';
   const contratoEl = document.getElementById('teamModalContrato');
   const contrato  = contratoEl ? contratoEl.value.trim() : '';
+  const contatoEl = document.getElementById('teamModalContato');
+  const contato   = contatoEl ? contatoEl.value.trim() : '';
   const active    = document.getElementById('teamModalAtivo').checked ? 1 : 0;
 
   if (!name) {
@@ -204,6 +211,7 @@ async function saveTeam() {
       placa: placa || null,
       veiculo: veiculo || null,
       contrato: contrato || null,
+      contato: contato || null,
       ativo: active,
     };
     if (isEdit) {

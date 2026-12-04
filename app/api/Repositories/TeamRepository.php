@@ -10,7 +10,7 @@ class TeamRepository extends BaseRepository
     public function listAll(int $limit = 9999, int $offset = 0): array
     {
         $stmt = $this->safePrepare(
-            'SELECT id, nome, tecnico, placa, veiculo, contrato, ativo, created_at, updated_at FROM equipes ORDER BY nome ASC LIMIT ? OFFSET ?'
+            'SELECT id, nome, tecnico, placa, veiculo, contrato, contato, ativo, created_at, updated_at FROM equipes ORDER BY nome ASC LIMIT ? OFFSET ?'
         );
         $stmt->bind_param('ii', $limit, $offset);
         $stmt->execute();
@@ -25,7 +25,7 @@ class TeamRepository extends BaseRepository
      */
     public function findById(int $id): ?array
     {
-        $stmt = $this->safePrepare('SELECT id, nome, tecnico, placa, veiculo, contrato, ativo, created_at, updated_at FROM equipes WHERE id = ?');
+        $stmt = $this->safePrepare('SELECT id, nome, tecnico, placa, veiculo, contrato, contato, ativo, created_at, updated_at FROM equipes WHERE id = ?');
         $stmt->bind_param('i', $id);
         $stmt->execute();
         $result = $stmt->get_result();
@@ -73,10 +73,11 @@ class TeamRepository extends BaseRepository
         $placa    = isset($data['placa']) && trim((string) $data['placa']) !== '' ? mb_strtoupper(trim((string) $data['placa'])) : null;
         $veiculo  = isset($data['veiculo']) && trim((string) $data['veiculo']) !== '' ? trim((string) $data['veiculo']) : null;
         $contrato = isset($data['contrato']) && trim((string) $data['contrato']) !== '' ? trim((string) $data['contrato']) : null;
+        $contato  = isset($data['contato']) && trim((string) $data['contato']) !== '' ? trim((string) $data['contato']) : null;
         $active   = isset($data['ativo']) ? (int) $data['ativo'] : (isset($data['active']) ? (int) $data['active'] : 1);
 
-        $stmt = $this->safePrepare('INSERT INTO equipes (nome, tecnico, placa, veiculo, contrato, ativo) VALUES (?, ?, ?, ?, ?, ?)');
-        $stmt->bind_param('sssssi', $name, $tecnico, $placa, $veiculo, $contrato, $active);
+        $stmt = $this->safePrepare('INSERT INTO equipes (nome, tecnico, placa, veiculo, contrato, contato, ativo) VALUES (?, ?, ?, ?, ?, ?, ?)');
+        $stmt->bind_param('ssssssi', $name, $tecnico, $placa, $veiculo, $contrato, $contato, $active);
         $stmt->execute();
         $insertId = isset($this->conn) ? (int) $this->conn->insert_id : 0;
         $stmt->close();
@@ -93,10 +94,11 @@ class TeamRepository extends BaseRepository
         $placa    = isset($data['placa']) && trim((string) $data['placa']) !== '' ? mb_strtoupper(trim((string) $data['placa'])) : null;
         $veiculo  = isset($data['veiculo']) && trim((string) $data['veiculo']) !== '' ? trim((string) $data['veiculo']) : null;
         $contrato = isset($data['contrato']) && trim((string) $data['contrato']) !== '' ? trim((string) $data['contrato']) : null;
+        $contato  = isset($data['contato']) && trim((string) $data['contato']) !== '' ? trim((string) $data['contato']) : null;
         $active   = isset($data['ativo']) ? (int) $data['ativo'] : (isset($data['active']) ? (int) $data['active'] : 1);
 
-        $stmt = $this->safePrepare('UPDATE equipes SET nome = ?, tecnico = ?, placa = ?, veiculo = ?, contrato = ?, ativo = ? WHERE id = ?');
-        $stmt->bind_param('sssssii', $name, $tecnico, $placa, $veiculo, $contrato, $active, $id);
+        $stmt = $this->safePrepare('UPDATE equipes SET nome = ?, tecnico = ?, placa = ?, veiculo = ?, contrato = ?, contato = ?, ativo = ? WHERE id = ?');
+        $stmt->bind_param('ssssssii', $name, $tecnico, $placa, $veiculo, $contrato, $contato, $active, $id);
         $stmt->execute();
         $stmt->close();
     }
@@ -131,7 +133,7 @@ class TeamRepository extends BaseRepository
     public function getActiveTeamsWithTechnicians(): array
     {
         $stmt = $this->safePrepare(
-            "SELECT id, nome, tecnico, placa, veiculo, contrato
+            "SELECT id, nome, tecnico, placa, veiculo, contrato, contato
              FROM equipes
              WHERE ativo = 1
                AND tecnico IS NOT NULL

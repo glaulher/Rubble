@@ -35,6 +35,7 @@
             <th class="text-left px-4 py-4 font-semibold">Placa</th>
             <th class="hidden sm:table-cell text-left px-4 py-4 font-semibold">Veículo</th>
             <th class="hidden md:table-cell text-left px-4 py-4 font-semibold">Contrato</th>
+            <th class="hidden lg:table-cell text-left px-4 py-4 font-semibold">Contato</th>
             <th class="text-left px-4 py-4 font-semibold">Status</th>
             <th class="text-right px-4 py-4 font-semibold">Ações</th>
           </tr>
@@ -82,11 +83,19 @@
               placeholder="Ex: KANGOO" />
           </div>
         </div>
-        <div>
-          <label class="block text-sm font-medium text-slate-700 mb-1">Contrato</label>
-          <input type="text" id="teamModalContrato" maxlength="50"
-            class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
-            placeholder="Ex: ARCON, SUBCONTRATADA" />
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-sm font-medium text-slate-700 mb-1">Contrato</label>
+            <input type="text" id="teamModalContrato" maxlength="50"
+              class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
+              placeholder="Ex: ARCON, SUBCONTRATADA" />
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-slate-700 mb-1">Contato Equipe</label>
+            <input type="text" id="teamModalContato" maxlength="50"
+              class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
+              placeholder="Ex: 11 99429-9597" />
+          </div>
         </div>
         <div class="flex items-center gap-2">
           <input type="checkbox" id="teamModalAtivo" checked class="rounded" />

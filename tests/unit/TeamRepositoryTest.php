@@ -119,12 +119,13 @@ class TeamRepositoryTest extends TestCase
         $stmt = $this->createMockStmt();
         $stmt->expects($this->once())->method('execute');
         $stmt->expects($this->once())->method('bind_param')->with(
-            'sssssi',
+            'ssssssi',
             'Alpha',
             'João Silva',
             'ABC-1234',
             'Fiorino',
             'CLARO',
+            null,
             1
         );
         $stmt->method('close');
@@ -145,12 +146,13 @@ class TeamRepositoryTest extends TestCase
         $stmt = $this->createMockStmt();
         $stmt->expects($this->once())->method('execute');
         $stmt->expects($this->once())->method('bind_param')->with(
-            'sssssii',
+            'ssssssii',
             'Alpha',
             'João Silva',
             'ABC-1234',
             'Fiorino',
             'CLARO',
+            null,
             1,
             1
         );

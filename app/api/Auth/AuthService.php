@@ -108,16 +108,16 @@ class AuthService
                 'write' => ['equipment', 'tickets', 'pending-tickets', 'filter-exchanges', 'inventory', 'termo', 'preditiva-parse', 'diario'],
             ],
             'coordenador' => [
-                'read' => ['equipment', 'tickets', 'dashboard', 'os-dashboard', 'preventiva-dashboard', 'pv', 'pv-dashboard', 'locals', 'notify', 'auth', 'equipment-management', 'scm', 'sc', 'estoque', 'estoque-saidas', 'preventive-cycle', 'planned-activities', 'pending-tickets', 'filter-exchanges', 'inventory', 'termo', 'preditiva-parse', 'diario', 'equipes', 'teams'],
-                'write' => ['equipment', 'tickets', 'pv', 'equipment-management', 'scm', 'sc', 'estoque', 'estoque-saidas', 'planned-activities', 'preventiva', 'pending-tickets', 'filter-exchanges', 'inventory', 'termo', 'preditiva-parse', 'diario', 'equipes', 'teams'],
+                'read' => ['equipment', 'tickets', 'dashboard', 'os-dashboard', 'preventiva-dashboard', 'pv', 'pv-dashboard', 'locals', 'notify', 'auth', 'equipment-management', 'scm', 'sc', 'estoque', 'estoque-saidas', 'preventive-cycle', 'planned-activities', 'pending-tickets', 'filter-exchanges', 'inventory', 'termo', 'preditiva-parse', 'diario', 'equipes', 'teams', 'plantao'],
+                'write' => ['equipment', 'tickets', 'pv', 'equipment-management', 'scm', 'sc', 'estoque', 'estoque-saidas', 'planned-activities', 'preventiva', 'pending-tickets', 'filter-exchanges', 'inventory', 'termo', 'preditiva-parse', 'diario', 'equipes', 'teams', 'plantao'],
             ],
             'gerente' => [
-                'read' => ['equipment', 'tickets', 'dashboard', 'os-dashboard', 'preventiva-dashboard', 'pv', 'pv-dashboard', 'locals', 'notify', 'auth', 'equipment-management', 'scm', 'sc', 'estoque', 'estoque-saidas', 'preventive-cycle', 'planned-activities', 'pending-tickets', 'filter-exchanges', 'inventory', 'termo', 'preditiva-parse', 'diario', 'equipes', 'teams'],
-                'write' => ['equipment', 'tickets', 'pv', 'equipment-management', 'scm', 'sc', 'estoque', 'estoque-saidas', 'planned-activities', 'preventiva', 'pending-tickets', 'filter-exchanges', 'inventory', 'termo', 'preditiva-parse', 'diario'],
+                'read' => ['equipment', 'tickets', 'dashboard', 'os-dashboard', 'preventiva-dashboard', 'pv', 'pv-dashboard', 'locals', 'notify', 'auth', 'equipment-management', 'scm', 'sc', 'estoque', 'estoque-saidas', 'preventive-cycle', 'planned-activities', 'pending-tickets', 'filter-exchanges', 'inventory', 'termo', 'preditiva-parse', 'diario', 'equipes', 'teams', 'plantao'],
+                'write' => ['equipment', 'tickets', 'pv', 'equipment-management', 'scm', 'sc', 'estoque', 'estoque-saidas', 'planned-activities', 'preventiva', 'pending-tickets', 'filter-exchanges', 'inventory', 'termo', 'preditiva-parse', 'diario', 'plantao'],
             ],
             'administrativo' => [
-                'read' => ['pdf-audit', 'auth', 'os-dashboard', 'planned-activities', 'pending-tickets', 'filter-exchanges', 'preditiva-parse', 'equipes', 'teams', 'sc'],
-                'write' => ['preditiva-parse', 'sc'],
+                'read' => ['pdf-audit', 'auth', 'os-dashboard', 'planned-activities', 'pending-tickets', 'filter-exchanges', 'preditiva-parse', 'equipes', 'teams', 'sc', 'plantao'],
+                'write' => ['preditiva-parse', 'sc', 'plantao'],
             ],
             'cliente' => [
                 'read' => ['equipment', 'tickets', 'dashboard', 'os-dashboard', 'preventiva-dashboard', 'locals', 'notify', 'planned-activities', 'pending-tickets', 'filter-exchanges', 'equipes', 'teams'],
