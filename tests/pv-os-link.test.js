@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'bun:test';
+import { readFileSync } from 'fs';
+import { resolve } from 'path';
 import { buildPvRowHtml, createPvRow, openOsPdf } from '../public/js/pv/list.js';
 
 describe('PV list OS column - Secure Blob URL and copy button', () => {
@@ -126,5 +128,107 @@ describe('PV list OS column - Secure Blob URL and copy button', () => {
     expect(createdBlobObject).not.toBeNull();
 
     globalThis.sessionStorage.removeItem('rubble_token');
+  });
+});
+
+describe('PV list numero_pv column and modal - Copy PV button', () => {
+  it('renders copy-pv button next to numero_pv with tooltip and no dark: classes', () => {
+    const pv = {
+      id: 10,
+      numero_pv: '260155',
+      os: '123456',
+      local: 'Site Teste',
+      equipamento: 'Chiller 01',
+      worst_status: 'Aguardando envio',
+      ultimo_assunto_email: null,
+      itens_count: 1,
+      valor_total: 1000,
+    };
+
+    const html = buildPvRowHtml(pv);
+
+    expect(html).toContain('data-action="copy-pv"');
+    expect(html).toContain('data-pv="260155"');
+    expect(html).toContain('Copiar PV');
+    expect(html).not.toMatch(/\bdark:[a-zA-Z0-9_\-\[\]#\/]+/);
+  });
+
+  it("renders '-' without copy-pv button when numero_pv is empty or '-'", () => {
+    const htmlNull = buildPvRowHtml({ id: 11, numero_pv: null, local: 'Site' });
+    expect(htmlNull).not.toContain('data-action="copy-pv"');
+
+    const htmlDash = buildPvRowHtml({ id: 12, numero_pv: '-', local: 'Site' });
+    expect(htmlDash).not.toContain('data-action="copy-pv"');
+  });
+
+  it('copies numero_pv to clipboard when copy-pv button is clicked without opening modal', () => {
+    let written = '';
+    Object.defineProperty(globalThis.navigator, 'clipboard', {
+      value: { writeText: (text) => { written = text; return Promise.resolve(); } },
+      writable: true,
+      configurable: true,
+    });
+
+    let fetchCalled = false;
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = async () => {
+      fetchCalled = true;
+      return { json: async () => ({ success: true, data: {} }) };
+    };
+
+    const tbody = document.createElement('tbody');
+    let tbodyClicked = false;
+    tbody.addEventListener('click', () => {
+      tbodyClicked = true;
+    });
+
+    const tr = createPvRow({ id: 13, numero_pv: '260188', local: 'Site' });
+    tbody.appendChild(tr);
+    document.body.appendChild(tbody);
+
+    const copyBtn = tr.querySelector('button[data-action="copy-pv"]');
+    expect(copyBtn).not.toBeNull();
+    copyBtn.click();
+
+    expect(written).toBe('260188');
+    expect(tbodyClicked).toBe(false);
+    expect(fetchCalled).toBe(false);
+
+    document.body.removeChild(tbody);
+    globalThis.fetch = prevFetch;
+  });
+
+  it('contains copy-pv button in pvItemModal header and copies on click', async () => {
+    const viewHtml = readFileSync(resolve(__dirname, '../app/Views/pv/list.html'), 'utf-8');
+    document.body.innerHTML = viewHtml;
+
+    const modalCopyBtn = document.getElementById('pvItemModalCopyBtn');
+    expect(modalCopyBtn).not.toBeNull();
+    expect(modalCopyBtn.getAttribute('data-action')).toBe('copy-pv');
+    expect(modalCopyBtn.className).not.toMatch(/\bdark:[a-zA-Z0-9_\-\[\]#\/]+/);
+
+    let written = '';
+    Object.defineProperty(globalThis.navigator, 'clipboard', {
+      value: { writeText: (text) => { written = text; return Promise.resolve(); } },
+      writable: true,
+      configurable: true,
+    });
+
+    globalThis.fetch = async () => ({
+      json: async () => ({
+        success: true,
+        data: { id: 14, numero_pv: '260199', local: 'Site Modal', equipamento: 'Split', itens: [] },
+      }),
+    });
+
+    const { openPvItemModal } = await import('../public/js/pv/modals.js');
+    await openPvItemModal(14);
+
+    expect(document.getElementById('pvItemModalNumero').textContent).toBe('260199');
+    expect(modalCopyBtn.classList.contains('hidden')).toBe(false);
+    expect(modalCopyBtn.dataset.pv).toBe('260199');
+
+    modalCopyBtn.click();
+    expect(written).toBe('260199');
   });
 });

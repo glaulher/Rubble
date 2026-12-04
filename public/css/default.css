@@ -506,10 +506,13 @@ button:disabled { cursor: not-allowed; }
   animation: skeleton-breathe 2.5s ease-in-out infinite;
 }
 
-/* Copy OS/Ticket hover — dark mode */
+/* Copy OS/Ticket & PV hover — dark mode */
 .dark [data-action="copy-os"]:hover {
   color: #60a5fa !important;
   text-decoration: underline !important;
+}
+.dark [data-action="copy-pv"]:hover {
+  color: #e2e8f0 !important;
 }
 
 /* Drag and Drop visual feedback */

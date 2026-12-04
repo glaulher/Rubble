@@ -205,9 +205,24 @@
       <div
         class="bg-gradient-to-r from-sky-700 to-slate-900 px-8 py-6 text-white rounded-t-3xl"
       >
-        <h2 class="text-2xl font-light tracking-[0.05em]">
-          PV
-          <span id="pvItemModalNumero"></span>
+        <h2 class="text-2xl font-light tracking-[0.05em] flex items-center gap-2">
+          <span>PV <span id="pvItemModalNumero"></span></span>
+          <button
+            type="button"
+            id="pvItemModalCopyBtn"
+            data-action="copy-pv"
+            class="hidden relative group p-1.5 text-white/70 hover:text-white rounded-lg transition cursor-pointer"
+            aria-label="Copiar PV"
+            title="Copiar PV"
+          >
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+            </svg>
+            <span class="absolute bottom-full mb-1 left-1/2 -translate-x-1/2 origin-bottom scale-0 group-hover:scale-100 transition-transform duration-150 bg-slate-900 text-white text-[10px] px-2 py-0.5 rounded shadow border border-slate-700 pointer-events-none whitespace-nowrap z-50">
+              Copiar PV
+            </span>
+          </button>
         </h2>
         <p id="pvItemModalSubtitle" class="text-sky-100 mt-1"></p>
       </div>

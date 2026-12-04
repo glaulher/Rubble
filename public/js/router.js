@@ -4,7 +4,7 @@ import { initHome } from '/public/js/home/home-ui.js';
 import { loadHomeForm } from '/public/js/home/form.js';
 import { loadPvForm } from '/public/js/pv/form.js';
 import { initPvDashboard } from '/public/js/pv/dashboard.js';
-import { initPv } from '/public/js/pv/list.js';
+import { initPv } from '/public/js/pv/list.js?v=2';
 import { loadUserForm } from '/public/js/user/form.js';
 import { initUsers } from '/public/js/user/list.js';
 import { loadEquipmentForm } from '/public/js/equipment/form.js';
@@ -32,7 +32,7 @@ import { initTeams } from '/public/js/teams/list.js';
 import { initPublicSign } from '/public/js/termo/public-sign.js?v=33';
 import { initHoras } from '/public/js/horas/horas-ui.js?v=70';
 
-const VIEW_VERSION = 74;
+const VIEW_VERSION = 75;
 
 export async function loadPage(url) {
   try {

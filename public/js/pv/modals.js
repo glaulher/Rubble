@@ -2,7 +2,7 @@ import { showToast, showModal, hideModal, confirmDelete } from '/public/js/core/
 import { escapeHtml } from '/public/js/core/utils.js';
 import { iconButtonHtml } from '/public/js/components/button.js';
 import { updateHeaderTotal, populateStatusSelect } from './form-utils.js';
-import { resetPvState } from './list.js';
+import { resetPvState, copyText } from './list.js?v=2';
 
 let pvEmailBatchIds = null;
 let pvEmailBatchUf = null;
@@ -101,6 +101,23 @@ export async function openPvItemModal(id) {
     const itens = pv.itens || [];
 
     document.getElementById('pvItemModalNumero').textContent = pv.numero_pv || '';
+    const modalCopyBtn = document.getElementById('pvItemModalCopyBtn');
+    if (modalCopyBtn) {
+      if (pv.numero_pv) {
+        modalCopyBtn.dataset.pv = pv.numero_pv;
+        modalCopyBtn.setAttribute('aria-label', `Copiar PV ${pv.numero_pv}`);
+        modalCopyBtn.classList.remove('hidden');
+      } else {
+        modalCopyBtn.dataset.pv = '';
+        modalCopyBtn.classList.add('hidden');
+      }
+      if (!modalCopyBtn.dataset._copyAttached) {
+        modalCopyBtn.dataset._copyAttached = '1';
+        modalCopyBtn.addEventListener('click', function () {
+          copyText(modalCopyBtn.dataset.pv || '', 'PV');
+        });
+      }
+    }
     document.getElementById('pvItemModalSubtitle').textContent =
       `${escapeHtml(pv.local || '')}${pv.equipamento ? ' — ' + escapeHtml(pv.equipamento) : ''}`;
 

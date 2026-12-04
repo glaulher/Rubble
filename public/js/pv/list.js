@@ -5,7 +5,7 @@ import { getToken } from '/public/js/core/auth.js';
 import { iconButtonHtml } from '/public/js/components/button.js';
 import { PV_STATUSES } from './constants.js';
 import { formatDate, getStatusBadge, generateCicloOptions, updatePvCounter } from './form-utils.js';
-import { deletePv, openStatusModal, closeStatusModal, confirmStatusChange, openPvItemModal, closePvItemModal } from './modals.js';
+import { deletePv, openStatusModal, closeStatusModal, confirmStatusChange, openPvItemModal, closePvItemModal } from './modals.js?v=2';
 import { openPvEmailModal, sendPvEmail, closePvEmailModal } from './modal-email.js';
 import { generatePvCSV } from './csv-export.js';
 import { downloadPvPdf } from './pdf-export.js';
@@ -52,20 +52,26 @@ export async function duplicatePv(id) {
   }
 }
 
-export function copyOs(os) {
-  if (!os || os === '-') return;
+export function copyText(text, label = '') {
+  if (!text || String(text).trim() === '' || String(text).trim() === '-') return;
+  const clean = String(text).trim();
+  const msg = label ? `N\u00ba ${label} copiado: ${clean}` : `Copiado: ${clean}`;
 
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard
-      .writeText(os)
-      .then(() => showToast('N\u00ba OS copiado: ' + os, 'success'))
-      .catch(() => fallbackCopy(os));
+      .writeText(clean)
+      .then(() => showToast(msg, 'success'))
+      .catch(() => fallbackCopy(clean, msg));
   } else {
-    fallbackCopy(os);
+    fallbackCopy(clean, msg);
   }
 }
 
-export function fallbackCopy(text) {
+export function copyOs(os) {
+  copyText(os, 'OS');
+}
+
+export function fallbackCopy(text, msg) {
   const textarea = document.createElement('textarea');
   textarea.value = text;
   textarea.style.position = 'fixed';
@@ -74,7 +80,7 @@ export function fallbackCopy(text) {
   textarea.select();
   try {
     document.execCommand('copy');
-    showToast('N\u00ba OS copiado: ' + text, 'success');
+    showToast(msg || ('N\u00ba OS copiado: ' + text), 'success');
   } catch {
     showToast('Erro ao copiar', 'error');
   }
@@ -166,7 +172,36 @@ export async function openOsPdf(os) {
   }
 }
 
-export function renderOsCell(osString) {
+export function copyButtonHtml(action, dataAttr, escapedValue, label) {
+  return (
+    `<button type="button" data-action="${action}" ${dataAttr}="${escapedValue}" ` +
+    'class="relative group p-1 text-slate-400 hover:text-slate-700 rounded transition cursor-pointer" ' +
+    `aria-label="Copiar ${label} ${escapedValue}" title="Copiar ${label}">` +
+    '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>' +
+    '<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>' +
+    '</svg>' +
+    '<span class="absolute bottom-full mb-1 left-1/2 -translate-x-1/2 origin-bottom scale-0 group-hover:scale-100 transition-transform duration-150 bg-slate-900 text-white text-[10px] px-2 py-0.5 rounded shadow border border-slate-700 pointer-events-none whitespace-nowrap z-50">' +
+    `Copiar ${label}` +
+    '</span>' +
+    '</button>'
+  );
+}
+
+export function renderPvNumberCell(numeroPv) {
+  if (!numeroPv || String(numeroPv).trim() === '' || String(numeroPv).trim() === '-') {
+    return '<span class="text-slate-400">-</span>';
+  }
+  const escaped = escapeHtml(String(numeroPv).trim());
+  return (
+    '<span class="inline-flex items-center gap-1.5 whitespace-nowrap">' +
+    `<span class="font-semibold text-slate-900">${escaped}</span>` +
+    copyButtonHtml('copy-pv', 'data-pv', escaped, 'PV') +
+    '</span>'
+  );
+}
+
+function renderOsCell(osString) {
   if (!osString || typeof osString !== 'string') return '-';
   const trimmed = osString.trim();
   if (trimmed === '' || trimmed === '-') return '-';
@@ -186,17 +221,7 @@ export function renderOsCell(osString) {
         `<button type="button" data-action="open-os" data-os="${escapedOs}" ` +
         'class="text-blue-600 hover:text-blue-800 hover:underline font-medium transition cursor-pointer" ' +
         `title="Abrir PDF da OS">${escapedOs}</button>` +
-        `<button type="button" data-action="copy-os" data-os="${escapedOs}" ` +
-        'class="relative group p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded transition cursor-pointer" ' +
-        'aria-label="Copiar número da OS" title="Copiar OS">' +
-        '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-        '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>' +
-        '<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>' +
-        '</svg>' +
-        '<span class="absolute bottom-full mb-1 left-1/2 -translate-x-1/2 origin-bottom scale-0 group-hover:scale-100 transition-transform duration-150 bg-slate-900 text-white text-[10px] px-2 py-0.5 rounded shadow border border-slate-700 pointer-events-none whitespace-nowrap z-50">' +
-        'Copiar OS' +
-        '</span>' +
-        '</button>' +
+        copyButtonHtml('copy-os', 'data-os', escapedOs, 'OS') +
         '</span>'
       );
     })
@@ -218,7 +243,7 @@ export function buildPvRowHtml(pv) {
       <input type="checkbox" class="pv-checkbox rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
         data-pv-id="${pv.id}">
     </td>
-    <td class="px-4 py-4 text-sm font-semibold text-slate-900">${escapeHtml(pv.numero_pv)}</td>
+    <td class="px-4 py-4 text-sm font-semibold text-slate-900 whitespace-nowrap">${renderPvNumberCell(pv.numero_pv)}</td>
     <td class="hidden md:table-cell px-4 py-4 text-sm text-slate-700">${pv.data ? formatDate(pv.data) : '-'}</td>
     <td class="hidden md:table-cell px-4 py-4 text-sm text-slate-700">${renderOsCell(pv.os)}</td>
     <td class="hidden md:table-cell px-4 py-4 text-sm text-slate-700">${escapeHtml(pv.local)}</td>
@@ -275,6 +300,9 @@ export function createPvRow(pv) {
     if (actionEl) {
       e.stopPropagation();
       switch (actionEl.dataset.action) {
+        case 'copy-pv':
+          copyText(actionEl.dataset.pv, 'PV');
+          return;
         case 'open-os':
           openOsPdf(actionEl.dataset.os);
           return;
