@@ -37,7 +37,7 @@ function buildRowActionsHtml(editAttrs, deleteAttrs, statusConfig = null) {
   const admin = isAdminUser();
   const editHtml = iconButtonHtml('edit', 'Editar', editAttrs);
   const statusHtml = statusConfig
-    ? iconButtonHtml(statusConfig.type || 'status', statusConfig.tooltip, statusConfig.attrs, admin ? undefined : 'right')
+    ? iconButtonHtml(statusConfig.type || 'status', statusConfig.tooltip, statusConfig.attrs, 'right')
     : '';
   const delHtml = admin
     ? iconButtonHtml('delete', 'Excluir', { ...deleteAttrs, 'data-role': 'admin' }, 'right')

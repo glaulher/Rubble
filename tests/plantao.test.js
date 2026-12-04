@@ -367,12 +367,14 @@ describe('Plantão & Controle de H.E. / Sobreaviso (#/plantao)', () => {
       expect(statusActionBtn.className).toContain('bg-emerald-100');
       expect(statusActionBtn.innerHTML).toContain('20 6 9 17 4 12');
       expect(statusActionBtn.parentElement.textContent).toContain('Marcar como lançado');
+      expect(statusActionBtn.parentElement.querySelector('span').className).toContain('right-0');
 
       const launchedBtn = document.querySelector('td:last-child button[data-action="toggle-lancado"][data-colab-id="10"]');
       expect(launchedBtn).not.toBeNull();
       expect(launchedBtn.className).toContain('bg-amber-100');
       expect(launchedBtn.innerHTML).toContain('9 14 4 9 9 4');
       expect(launchedBtn.parentElement.textContent).toContain('Desmarcar lançamento');
+      expect(launchedBtn.parentElement.querySelector('span').className).toContain('right-0');
 
       // Alterar ciclo para personalizado dispara filtro com datas
       const tipoCiclo = document.getElementById('plantaoTipoCiclo');
