@@ -124,23 +124,27 @@ describe('Plantão & Controle de H.E. / Sobreaviso (#/plantao)', () => {
     ]);
   });
 
-  it('plantao-ui.js escapes HTML against XSS when rendering Controle and Escalas', async () => {
+  it('plantao-ui.js uses real ES module imports, calls /app/api/index.php with Bearer auth, and escapes HTML', async () => {
     const viewHtml = fs.readFileSync(viewHtmlPath, 'utf-8');
     document.body.innerHTML = viewHtml;
 
-    globalThis.escapeHtml = (str) => String(str ?? '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
-    globalThis.debounce = (fn) => fn;
-    globalThis.applyRoleVisibility = () => {};
-    globalThis.showMessage = () => {};
-    globalThis.apiFetch = async (url) => {
-      if (url.includes('action=controle')) {
+    delete globalThis.apiFetch;
+    delete globalThis.escapeHtml;
+    delete globalThis.debounce;
+    delete globalThis.applyRoleVisibility;
+    delete globalThis.showMessage;
+
+    sessionStorage.setItem('rubble_token', 'test-jwt-token');
+    sessionStorage.setItem('rubble_user', JSON.stringify({ id: 1, nome: 'Admin', role: 'admin' }));
+
+    const fetchCalls = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (url, options = {}) => {
+      fetchCalls.push({ url: String(url), options });
+      if (String(url).includes('action=controle')) {
         return {
           ok: true,
+          status: 200,
           json: async () => ({
             success: true,
             competencia: '2026-12',
@@ -173,9 +177,10 @@ describe('Plantão & Controle de H.E. / Sobreaviso (#/plantao)', () => {
           }),
         };
       }
-      if (url.includes('action=opcoes')) {
+      if (String(url).includes('action=opcoes')) {
         return {
           ok: true,
+          status: 200,
           json: async () => ({
             success: true,
             colaboradores: [{ id: 1, matricula: '101', nome: 'José Agnaldo', cc: '3010' }],
@@ -186,24 +191,66 @@ describe('Plantão & Controle de H.E. / Sobreaviso (#/plantao)', () => {
       }
       return {
         ok: true,
+        status: 200,
         json: async () => ({ success: true, clima: [], especial: [], chiller: [] }),
       };
     };
 
-    const mod = await import(plantaoUiJsPath);
-    await mod.initPlantao();
+    try {
+      const mod = await import(plantaoUiJsPath + '?t=' + Date.now());
+      await mod.initPlantao();
 
-    const tbodyControle = document.getElementById('tbodyControleHe');
-    expect(tbodyControle.innerHTML).toContain('&lt;img src=x onerror=alert(1)&gt;José');
-    expect(tbodyControle.querySelectorAll('script').length).toBe(0);
-    expect(tbodyControle.querySelectorAll('[onmouseover], [onerror]').length).toBe(0);
+      expect(fetchCalls.length).toBeGreaterThanOrEqual(3);
+      for (const call of fetchCalls) {
+        expect(call.url.startsWith('/app/api/index.php?route=plantao')).toBe(true);
+        expect(call.options?.headers?.Authorization).toBe('Bearer test-jwt-token');
+      }
 
-    // Tab switching
-    const tabBtnEscala = document.getElementById('tabBtnEscalaPlantao');
-    tabBtnEscala.click();
-    const tabContentControle = document.getElementById('tabContentControleHe');
-    const tabContentEscala = document.getElementById('tabContentEscalaPlantao');
-    expect(tabContentControle.classList.contains('hidden')).toBe(true);
-    expect(tabContentEscala.classList.contains('hidden')).toBe(false);
+      const tbodyControle = document.getElementById('tbodyControleHe');
+      expect(tbodyControle.innerHTML).toContain('&lt;img src=x onerror=alert(1)&gt;José');
+      expect(tbodyControle.querySelectorAll('script').length).toBe(0);
+      expect(tbodyControle.querySelectorAll('[onmouseover], [onerror]').length).toBe(0);
+
+      // Summary badge updated out of "Carregando..."
+      expect(document.getElementById('plantaoSummaryBadge').textContent).toBe('1 pendente(s) — 0 lançado(s)');
+
+      // Tab switching
+      const tabBtnEscala = document.getElementById('tabBtnEscalaPlantao');
+      tabBtnEscala.click();
+      const tabContentControle = document.getElementById('tabContentControleHe');
+      const tabContentEscala = document.getElementById('tabContentEscalaPlantao');
+      expect(tabContentControle.classList.contains('hidden')).toBe(true);
+      expect(tabContentEscala.classList.contains('hidden')).toBe(false);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('plantao-ui.js clears loading state and renders error message when API fails', async () => {
+    const viewHtml = fs.readFileSync(viewHtmlPath, 'utf-8');
+    document.body.innerHTML = viewHtml;
+
+    sessionStorage.setItem('rubble_token', 'test-jwt-token');
+    sessionStorage.setItem('rubble_user', JSON.stringify({ id: 1, nome: 'Admin', role: 'admin' }));
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => ({
+      ok: false,
+      status: 500,
+      json: async () => ({ success: false, message: 'Erro interno simulado' }),
+    });
+
+    try {
+      const mod = await import(plantaoUiJsPath + '?t=' + (Date.now() + 1));
+      await mod.initPlantao();
+
+      const badge = document.getElementById('plantaoSummaryBadge');
+      const tbodyControle = document.getElementById('tbodyControleHe');
+      expect(badge.textContent).not.toContain('Carregando');
+      expect(tbodyControle.textContent).not.toContain('Carregando');
+      expect(tbodyControle.textContent).toContain('Erro interno simulado');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });

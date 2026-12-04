@@ -1,4 +1,9 @@
-/* global apiFetch, getUser, escapeHtml, debounce, showMessage, applyRoleVisibility */
+import { apiFetch, applyRoleVisibility } from '/public/js/core/auth.js';
+import { escapeHtml } from '/public/js/core/utils.js';
+import { showToast, confirmDelete } from '/public/js/core/dom.js';
+import { debounce } from '/public/js/components/infinite-scroll.js';
+
+const PLANTAO_API_BASE = '/app/api/index.php';
 
 let plantaoState = {
   competencia: '',
@@ -8,16 +13,26 @@ let plantaoState = {
   options: { colaboradores: [], equipes: [], centros_de_custo: [] },
 };
 
-function esc(value) {
-  if (typeof globalThis.escapeHtml === 'function') {
-    return globalThis.escapeHtml(value);
+function buildPlantaoUrl(paramsObj) {
+  const params = paramsObj instanceof URLSearchParams
+    ? paramsObj
+    : new URLSearchParams(paramsObj);
+  return `${PLANTAO_API_BASE}?${params.toString()}`;
+}
+
+async function fetchPlantaoJson(paramsObj, options = {}) {
+  const url = typeof paramsObj === 'string' && paramsObj.startsWith(PLANTAO_API_BASE)
+    ? paramsObj
+    : buildPlantaoUrl(paramsObj);
+  const res = await apiFetch(url, options);
+  if (!res) {
+    throw new Error('Sem resposta do servidor.');
   }
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data || !data.success) {
+    throw new Error(data?.message || `Erro HTTP ${res.status || 'desconhecido'}`);
+  }
+  return data;
 }
 
 function getDefaultCompetencia() {
@@ -161,9 +176,7 @@ function triggerCsvDownload(filename, content) {
 }
 
 function notify(message, type = 'info') {
-  if (typeof globalThis.showMessage === 'function') {
-    globalThis.showMessage(message, type);
-  }
+  showToast(message, type);
 }
 
 export async function initPlantao() {
@@ -184,13 +197,9 @@ export async function initPlantao() {
   }
 
   bindPlantaoEvents(root);
+  applyRoleVisibility();
 
-  if (typeof globalThis.applyRoleVisibility === 'function') {
-    globalThis.applyRoleVisibility();
-  }
-
-  await loadOptions();
-  await Promise.all([loadControle(), loadEscalas()]);
+  await Promise.all([loadOptions(), loadControle(), loadEscalas()]);
 }
 
 function switchTab(tab) {
@@ -224,18 +233,17 @@ function switchTab(tab) {
 }
 
 export async function loadOptions() {
-  const res = await apiFetch('?route=plantao&action=opcoes');
-  if (!res || !res.ok) return;
-  const data = await res.json();
-  if (!data || !data.success) return;
-
-  plantaoState.options = {
-    colaboradores: Array.isArray(data.colaboradores) ? data.colaboradores : [],
-    equipes: Array.isArray(data.equipes) ? data.equipes : [],
-    centros_de_custo: Array.isArray(data.centros_de_custo) ? data.centros_de_custo : [],
-  };
-
-  populateSelectOptions();
+  try {
+    const data = await fetchPlantaoJson({ route: 'plantao', action: 'opcoes' });
+    plantaoState.options = {
+      colaboradores: Array.isArray(data.colaboradores) ? data.colaboradores : [],
+      equipes: Array.isArray(data.equipes) ? data.equipes : [],
+      centros_de_custo: Array.isArray(data.centros_de_custo) ? data.centros_de_custo : [],
+    };
+    populateSelectOptions();
+  } catch (err) {
+    console.warn('[plantao] Erro ao carregar opções:', err);
+  }
 }
 
 function populateSelectOptions() {
@@ -246,12 +254,12 @@ function populateSelectOptions() {
   if (ccFilter) {
     const current = ccFilter.value;
     ccFilter.innerHTML = '<option value="">Todos os CCs</option>' +
-      ccs.map((cc) => `<option value="${esc(cc)}">${esc(cc)}</option>`).join('');
+      ccs.map((cc) => `<option value="${escapeHtml(cc)}">${escapeHtml(cc)}</option>`).join('');
     ccFilter.value = current;
   }
 
   if (ccDatalist) {
-    ccDatalist.innerHTML = ccs.map((cc) => `<option value="${esc(cc)}"></option>`).join('');
+    ccDatalist.innerHTML = ccs.map((cc) => `<option value="${escapeHtml(cc)}"></option>`).join('');
   }
 
   const equipeSelect = document.getElementById('escalaEquipeId');
@@ -259,7 +267,7 @@ function populateSelectOptions() {
     equipeSelect.innerHTML = '<option value="">Preenchimento manual</option>' +
       plantaoState.options.equipes.map((eq) => {
         const label = eq.tecnico ? `${eq.nome} (${eq.tecnico})` : eq.nome;
-        return `<option value="${esc(eq.id)}">${esc(label)}</option>`;
+        return `<option value="${escapeHtml(eq.id)}">${escapeHtml(label)}</option>`;
       }).join('');
   }
 
@@ -267,8 +275,8 @@ function populateSelectOptions() {
   if (checklist) {
     checklist.innerHTML = plantaoState.options.colaboradores.map((c) => `
       <label class="flex items-center gap-2 px-2 py-1 rounded hover:bg-slate-100 cursor-pointer">
-        <input type="checkbox" value="${esc(c.id)}" class="escala-colab-checkbox rounded border-slate-300" />
-        <span class="truncate">${esc(c.nome)}${c.cc ? ` <span class="text-slate-400">(${esc(c.cc)})</span>` : ''}</span>
+        <input type="checkbox" value="${escapeHtml(c.id)}" class="escala-colab-checkbox rounded border-slate-300" />
+        <span class="truncate">${escapeHtml(c.nome)}${c.cc ? ` <span class="text-slate-400">(${escapeHtml(c.cc)})</span>` : ''}</span>
       </label>
     `).join('');
   }
@@ -276,7 +284,7 @@ function populateSelectOptions() {
   const espSelect = document.getElementById('especialColaboradorId');
   if (espSelect) {
     espSelect.innerHTML = '<option value="">Informar nome manualmente</option>' +
-      plantaoState.options.colaboradores.map((c) => `<option value="${esc(c.id)}">${esc(c.nome)}</option>`).join('');
+      plantaoState.options.colaboradores.map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.nome)}</option>`).join('');
   }
 }
 
@@ -298,19 +306,25 @@ export async function loadControle() {
   if (ccSelect?.value) params.set('cc', ccSelect.value);
   if (statusSelect?.value) params.set('status_lancamento', statusSelect.value);
 
-  const res = await apiFetch(`?${params.toString()}`);
-  if (!res || !res.ok) return;
-  const data = await res.json();
-  if (!data || !data.success) return;
+  try {
+    const data = await fetchPlantaoJson(params);
+    plantaoState.controleRows = Array.isArray(data.dados) ? data.dados : [];
+    if (Array.isArray(data.centros_de_custo)) {
+      plantaoState.options.centros_de_custo = data.centros_de_custo;
+      populateSelectOptions();
+    }
 
-  plantaoState.controleRows = Array.isArray(data.dados) ? data.dados : [];
-  if (Array.isArray(data.centros_de_custo)) {
-    plantaoState.options.centros_de_custo = data.centros_de_custo;
-    populateSelectOptions();
+    renderControleKpis(data.kpis || {}, data.periodo || {});
+    renderControleTable(plantaoState.controleRows);
+  } catch (err) {
+    const badge = document.getElementById('plantaoSummaryBadge');
+    if (badge) badge.textContent = 'Erro ao carregar';
+    const tbody = document.getElementById('tbodyControleHe');
+    if (tbody) {
+      tbody.innerHTML = `<tr><td colspan="9" class="px-4 py-8 text-center text-red-600">${escapeHtml(err.message || 'Erro ao carregar controle de H.E. e sobreaviso.')}</td></tr>`;
+    }
+    notify(err.message || 'Erro ao carregar controle.', 'error');
   }
-
-  renderControleKpis(data.kpis || {}, data.periodo || {});
-  renderControleTable(plantaoState.controleRows);
 }
 
 function renderControleKpis(kpis, periodo) {
@@ -356,31 +370,31 @@ function renderControleTable(rows) {
     return `
       <tr class="plantao-tr-row hover:bg-slate-50 transition">
         <td class="px-4 py-3">
-          <div class="font-semibold text-slate-900">${esc(r.nome)}</div>
-          <div class="text-xs text-slate-500 plantao-muted">Mat: ${esc(r.matricula || '-')}${r.funcao ? ` • ${esc(r.funcao)}` : ''}</div>
+          <div class="font-semibold text-slate-900">${escapeHtml(r.nome)}</div>
+          <div class="text-xs text-slate-500 plantao-muted">Mat: ${escapeHtml(r.matricula || '-')}${r.funcao ? ` • ${escapeHtml(r.funcao)}` : ''}</div>
         </td>
         <td class="px-3 py-3">
-          ${r.cc ? `<span class="inline-block px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs font-medium plantao-bg-box">${esc(r.cc)}</span>` : '<span class="text-slate-400 text-xs">Sem CC</span>'}
+          ${r.cc ? `<span class="inline-block px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-xs font-medium plantao-bg-box">${escapeHtml(r.cc)}</span>` : '<span class="text-slate-400 text-xs">Sem CC</span>'}
         </td>
         <td class="px-3 py-3 text-right font-mono">
-          <div class="font-semibold text-slate-900">${esc(r.total_horas_efetivo_fmt || '00:00')}</div>
-          ${hasManualHe ? `<div class="text-[11px] text-indigo-600">Calc: ${esc(r.he_calculada_fmt)}</div>` : ''}
+          <div class="font-semibold text-slate-900">${escapeHtml(r.total_horas_efetivo_fmt || '00:00')}</div>
+          ${hasManualHe ? `<div class="text-[11px] text-indigo-600">Calc: ${escapeHtml(r.he_calculada_fmt)}</div>` : ''}
         </td>
         <td class="px-3 py-3 text-center">
-          <div class="font-semibold text-slate-900">${esc(r.sobreaviso_efetivo ?? 0)} dia(s)</div>
-          ${hasManualSb ? `<div class="text-[11px] text-indigo-600">Calc: ${esc(r.sobreaviso_calculado ?? 0)}</div>` : ''}
+          <div class="font-semibold text-slate-900">${escapeHtml(r.sobreaviso_efetivo ?? 0)} dia(s)</div>
+          ${hasManualSb ? `<div class="text-[11px] text-indigo-600">Calc: ${escapeHtml(r.sobreaviso_calculado ?? 0)}</div>` : ''}
         </td>
         <td class="px-3 py-3 text-center">${statusBadge}</td>
-        <td class="px-3 py-3 text-xs text-slate-700">${r.data_lancamento ? esc(formatDateBr(r.data_lancamento)) : '<span class="text-slate-400">-</span>'}</td>
-        <td class="px-3 py-3 text-xs text-slate-700">${r.data_prevista_pagamento ? esc(formatDateBr(r.data_prevista_pagamento)) : '<span class="text-slate-400">-</span>'}</td>
-        <td class="px-3 py-3 text-xs text-slate-600 max-w-[200px] truncate" title="${esc(r.observacao || '')}">${r.observacao ? esc(r.observacao) : '<span class="text-slate-400">-</span>'}</td>
+        <td class="px-3 py-3 text-xs text-slate-700">${r.data_lancamento ? escapeHtml(formatDateBr(r.data_lancamento)) : '<span class="text-slate-400">-</span>'}</td>
+        <td class="px-3 py-3 text-xs text-slate-700">${r.data_prevista_pagamento ? escapeHtml(formatDateBr(r.data_prevista_pagamento)) : '<span class="text-slate-400">-</span>'}</td>
+        <td class="px-3 py-3 text-xs text-slate-600 max-w-[200px] truncate" title="${escapeHtml(r.observacao || '')}">${r.observacao ? escapeHtml(r.observacao) : '<span class="text-slate-400">-</span>'}</td>
         <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
-          <button type="button" data-action="toggle-lancado" data-colab-id="${esc(r.colaborador_id)}"
+          <button type="button" data-action="toggle-lancado" data-colab-id="${escapeHtml(r.colaborador_id)}"
             data-role="admin coordenador gerente administrativo"
             class="px-2.5 py-1 text-xs font-semibold rounded border ${r.lancado ? 'border-slate-300 text-slate-600 hover:bg-slate-100' : 'border-emerald-300 text-emerald-700 hover:bg-emerald-50'}">
             ${toggleLabel}
           </button>
-          <button type="button" data-action="edit-controle" data-colab-id="${esc(r.colaborador_id)}"
+          <button type="button" data-action="edit-controle" data-colab-id="${escapeHtml(r.colaborador_id)}"
             data-role="admin coordenador gerente administrativo"
             class="px-2.5 py-1 text-xs font-semibold rounded bg-indigo-50 text-indigo-700 hover:bg-indigo-100">
             Editar
@@ -390,9 +404,7 @@ function renderControleTable(rows) {
     `;
   }).join('');
 
-  if (typeof globalThis.applyRoleVisibility === 'function') {
-    globalThis.applyRoleVisibility();
-  }
+  applyRoleVisibility();
 }
 
 export async function loadEscalas() {
@@ -403,20 +415,25 @@ export async function loadEscalas() {
   if (inicio) params.set('data_inicio', inicio);
   if (fim) params.set('data_fim', fim);
 
-  const res = await apiFetch(`?${params.toString()}`);
-  if (!res || !res.ok) return;
-  const data = await res.json();
-  if (!data || !data.success) return;
+  try {
+    const data = await fetchPlantaoJson(params);
+    plantaoState.escalasData = {
+      clima: Array.isArray(data.clima) ? data.clima : [],
+      especial: Array.isArray(data.especial) ? data.especial : [],
+      chiller: Array.isArray(data.chiller) ? data.chiller : [],
+    };
 
-  plantaoState.escalasData = {
-    clima: Array.isArray(data.clima) ? data.clima : [],
-    especial: Array.isArray(data.especial) ? data.especial : [],
-    chiller: Array.isArray(data.chiller) ? data.chiller : [],
-  };
-
-  renderEscalasSection('tbodyEscalaClima', plantaoState.escalasData.clima, 'Nenhuma escala Clima cadastrada.');
-  renderPlantaoEspecialSection(plantaoState.escalasData.especial);
-  renderEscalasSection('tbodyEscalaChiller', plantaoState.escalasData.chiller, 'Nenhuma escala Chiller cadastrada.');
+    renderEscalasSection('tbodyEscalaClima', plantaoState.escalasData.clima, 'Nenhuma escala Clima cadastrada.');
+    renderPlantaoEspecialSection(plantaoState.escalasData.especial);
+    renderEscalasSection('tbodyEscalaChiller', plantaoState.escalasData.chiller, 'Nenhuma escala Chiller cadastrada.');
+  } catch (err) {
+    const msg = escapeHtml(err.message || 'Erro ao carregar escalas.');
+    ['tbodyEscalaClima', 'tbodyPlantaoEspecial', 'tbodyEscalaChiller'].forEach((id) => {
+      const tbody = document.getElementById(id);
+      if (tbody) tbody.innerHTML = `<tr><td colspan="5" class="px-4 py-6 text-center text-red-600">${msg}</td></tr>`;
+    });
+    notify(err.message || 'Erro ao carregar escalas.', 'error');
+  }
 }
 
 function renderEscalasSection(tbodyId, rows, emptyMessage) {
@@ -424,23 +441,23 @@ function renderEscalasSection(tbodyId, rows, emptyMessage) {
   if (!tbody) return;
 
   if (!rows.length) {
-    tbody.innerHTML = `<tr><td colspan="5" class="px-4 py-6 text-center text-slate-400">${esc(emptyMessage)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="5" class="px-4 py-6 text-center text-slate-400">${escapeHtml(emptyMessage)}</td></tr>`;
     return;
   }
 
   tbody.innerHTML = rows.map((r) => `
     <tr class="plantao-tr-row hover:bg-slate-50 transition">
-      <td class="px-4 py-3 font-medium text-slate-800">${esc(r.periodo_label)}</td>
-      <td class="px-4 py-3 text-slate-700 whitespace-nowrap">${esc(formatDateBr(r.data_inicio))} a ${esc(formatDateBr(r.data_fim))}</td>
-      <td class="px-4 py-3 font-semibold text-slate-900">${esc(r.colaboradores_texto)}</td>
-      <td class="px-4 py-3 text-slate-700">${esc(r.contato_equipe || '-')}</td>
+      <td class="px-4 py-3 font-medium text-slate-800">${escapeHtml(r.periodo_label)}</td>
+      <td class="px-4 py-3 text-slate-700 whitespace-nowrap">${escapeHtml(formatDateBr(r.data_inicio))} a ${escapeHtml(formatDateBr(r.data_fim))}</td>
+      <td class="px-4 py-3 font-semibold text-slate-900">${escapeHtml(r.colaboradores_texto)}</td>
+      <td class="px-4 py-3 text-slate-700">${escapeHtml(r.contato_equipe || '-')}</td>
       <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
-        <button type="button" data-action="edit-escala" data-id="${esc(r.id)}" data-tipo="${esc(r.tipo)}"
+        <button type="button" data-action="edit-escala" data-id="${escapeHtml(r.id)}" data-tipo="${escapeHtml(r.tipo)}"
           data-role="admin coordenador gerente administrativo"
           class="px-2.5 py-1 text-xs font-semibold rounded bg-indigo-50 text-indigo-700 hover:bg-indigo-100">
           Editar
         </button>
-        <button type="button" data-action="delete-escala" data-id="${esc(r.id)}"
+        <button type="button" data-action="delete-escala" data-id="${escapeHtml(r.id)}"
           data-role="admin coordenador gerente administrativo"
           class="px-2.5 py-1 text-xs font-semibold rounded bg-red-50 text-red-700 hover:bg-red-100">
           Excluir
@@ -449,9 +466,7 @@ function renderEscalasSection(tbodyId, rows, emptyMessage) {
     </tr>
   `).join('');
 
-  if (typeof globalThis.applyRoleVisibility === 'function') {
-    globalThis.applyRoleVisibility();
-  }
+  applyRoleVisibility();
 }
 
 function renderPlantaoEspecialSection(rows) {
@@ -465,17 +480,17 @@ function renderPlantaoEspecialSection(rows) {
 
   tbody.innerHTML = rows.map((r) => `
     <tr class="plantao-tr-row hover:bg-slate-50 transition">
-      <td class="px-4 py-3 font-semibold text-slate-900">${esc(formatShortDateBr(r.data))}</td>
-      <td class="px-4 py-3 text-slate-700 whitespace-nowrap">${esc(formatTimeH(r.horario_inicio))} - ${esc(formatTimeH(r.horario_fim))}</td>
-      <td class="px-4 py-3 font-semibold text-slate-900">${esc(r.colaborador_nome)}</td>
-      <td class="px-4 py-3 text-xs text-slate-600">${esc(r.observacao || '-')}</td>
+      <td class="px-4 py-3 font-semibold text-slate-900">${escapeHtml(formatShortDateBr(r.data))}</td>
+      <td class="px-4 py-3 text-slate-700 whitespace-nowrap">${escapeHtml(formatTimeH(r.horario_inicio))} - ${escapeHtml(formatTimeH(r.horario_fim))}</td>
+      <td class="px-4 py-3 font-semibold text-slate-900">${escapeHtml(r.colaborador_nome)}</td>
+      <td class="px-4 py-3 text-xs text-slate-600">${escapeHtml(r.observacao || '-')}</td>
       <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
-        <button type="button" data-action="edit-especial" data-id="${esc(r.id)}"
+        <button type="button" data-action="edit-especial" data-id="${escapeHtml(r.id)}"
           data-role="admin coordenador gerente administrativo"
           class="px-2.5 py-1 text-xs font-semibold rounded bg-indigo-50 text-indigo-700 hover:bg-indigo-100">
           Editar
         </button>
-        <button type="button" data-action="delete-especial" data-id="${esc(r.id)}"
+        <button type="button" data-action="delete-especial" data-id="${escapeHtml(r.id)}"
           data-role="admin coordenador gerente administrativo"
           class="px-2.5 py-1 text-xs font-semibold rounded bg-red-50 text-red-700 hover:bg-red-100">
           Excluir
@@ -484,9 +499,7 @@ function renderPlantaoEspecialSection(rows) {
     </tr>
   `).join('');
 
-  if (typeof globalThis.applyRoleVisibility === 'function') {
-    globalThis.applyRoleVisibility();
-  }
+  applyRoleVisibility();
 }
 
 function openModalControle(colabId) {
@@ -578,28 +591,24 @@ async function handleQuickToggleLancado(colabId) {
     observacao: row.observacao || null,
   };
 
-  const res = await apiFetch('?route=plantao&action=controle', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  const data = await res?.json();
-  if (!res || !res.ok || !data?.success) {
-    notify(data?.message || 'Erro ao atualizar lançamento.', 'error');
-    return;
+  try {
+    await fetchPlantaoJson({ route: 'plantao', action: 'controle' }, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    notify(nextLancado ? 'Marcado como lançado.' : 'Marcado como pendente.', 'success');
+    await loadControle();
+  } catch (err) {
+    notify(err.message || 'Erro ao atualizar lançamento.', 'error');
   }
-
-  notify(nextLancado ? 'Marcado como lançado.' : 'Marcado como pendente.', 'success');
-  await loadControle();
 }
 
 function bindPlantaoEvents(root) {
   document.getElementById('tabBtnControleHe')?.addEventListener('click', () => switchTab('controle'));
   document.getElementById('tabBtnEscalaPlantao')?.addEventListener('click', () => switchTab('escala'));
 
-  const reloadDebounced = typeof globalThis.debounce === 'function'
-    ? globalThis.debounce(() => loadControle(), 300)
-    : () => loadControle();
+  const reloadDebounced = debounce(() => loadControle(), 300);
 
   document.getElementById('plantaoCompetencia')?.addEventListener('change', () => loadControle());
   document.getElementById('plantaoFilterCc')?.addEventListener('change', () => loadControle());
@@ -711,27 +720,27 @@ function bindPlantaoEvents(root) {
     } else if (action === 'edit-escala') {
       openModalEscala(btn.dataset.tipo || 'clima', btn.dataset.id);
     } else if (action === 'delete-escala') {
-      if (!confirm('Deseja realmente excluir esta escala?')) return;
-      const res = await apiFetch(`?route=plantao&action=escala&id=${encodeURIComponent(btn.dataset.id)}`, { method: 'DELETE' });
-      const data = await res?.json();
-      if (!res || !res.ok || !data?.success) {
-        notify(data?.message || 'Erro ao excluir escala.', 'error');
-        return;
+      const ok = await confirmDelete('Excluir escala', 'Deseja realmente excluir esta', 'escala');
+      if (!ok) return;
+      try {
+        await fetchPlantaoJson({ route: 'plantao', action: 'escala', id: btn.dataset.id }, { method: 'DELETE' });
+        notify('Escala excluída.', 'success');
+        await Promise.all([loadEscalas(), loadControle()]);
+      } catch (err) {
+        notify(err.message || 'Erro ao excluir escala.', 'error');
       }
-      notify('Escala excluída.', 'success');
-      await Promise.all([loadEscalas(), loadControle()]);
     } else if (action === 'edit-especial') {
       openModalEspecial(btn.dataset.id);
     } else if (action === 'delete-especial') {
-      if (!confirm('Deseja realmente excluir este plantão especial?')) return;
-      const res = await apiFetch(`?route=plantao&action=especial&id=${encodeURIComponent(btn.dataset.id)}`, { method: 'DELETE' });
-      const data = await res?.json();
-      if (!res || !res.ok || !data?.success) {
-        notify(data?.message || 'Erro ao excluir plantão especial.', 'error');
-        return;
+      const ok = await confirmDelete('Excluir plantão especial', 'Deseja realmente excluir este', 'plantão especial');
+      if (!ok) return;
+      try {
+        await fetchPlantaoJson({ route: 'plantao', action: 'especial', id: btn.dataset.id }, { method: 'DELETE' });
+        notify('Plantão especial excluído.', 'success');
+        await Promise.all([loadEscalas(), loadControle()]);
+      } catch (err) {
+        notify(err.message || 'Erro ao excluir plantão especial.', 'error');
       }
-      notify('Plantão especial excluído.', 'success');
-      await Promise.all([loadEscalas(), loadControle()]);
     }
   });
 
@@ -750,20 +759,18 @@ function bindPlantaoEvents(root) {
       observacao: document.getElementById('ctrlObservacao').value.trim() || null,
     };
 
-    const res = await apiFetch('?route=plantao&action=controle', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const data = await res?.json();
-    if (!res || !res.ok || !data?.success) {
-      notify(data?.message || 'Erro ao salvar fechamento.', 'error');
-      return;
+    try {
+      await fetchPlantaoJson({ route: 'plantao', action: 'controle' }, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      document.getElementById('modalControleLancamento').classList.add('hidden');
+      notify('Fechamento salvo com sucesso.', 'success');
+      await loadControle();
+    } catch (err) {
+      notify(err.message || 'Erro ao salvar fechamento.', 'error');
     }
-
-    document.getElementById('modalControleLancamento').classList.add('hidden');
-    notify('Fechamento salvo com sucesso.', 'success');
-    await loadControle();
   });
 
   // Submit Escala Clima / Chiller
@@ -784,21 +791,19 @@ function bindPlantaoEvents(root) {
       colaborador_ids: colaboradorIds,
     };
 
-    const url = id ? `?route=plantao&action=escala&id=${encodeURIComponent(id)}` : '?route=plantao&action=escala';
-    const res = await apiFetch(url, {
-      method: id ? 'PUT' : 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const data = await res?.json();
-    if (!res || !res.ok || !data?.success) {
-      notify(data?.message || 'Erro ao salvar escala.', 'error');
-      return;
+    const query = id ? { route: 'plantao', action: 'escala', id } : { route: 'plantao', action: 'escala' };
+    try {
+      await fetchPlantaoJson(query, {
+        method: id ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      document.getElementById('modalEscalaPlantao').classList.add('hidden');
+      notify('Escala salva com sucesso.', 'success');
+      await Promise.all([loadEscalas(), loadControle()]);
+    } catch (err) {
+      notify(err.message || 'Erro ao salvar escala.', 'error');
     }
-
-    document.getElementById('modalEscalaPlantao').classList.add('hidden');
-    notify('Escala salva com sucesso.', 'success');
-    await Promise.all([loadEscalas(), loadControle()]);
   });
 
   // Submit Plantão Especial
@@ -816,20 +821,18 @@ function bindPlantaoEvents(root) {
       observacao: document.getElementById('especialObservacao').value.trim() || null,
     };
 
-    const url = id ? `?route=plantao&action=especial&id=${encodeURIComponent(id)}` : '?route=plantao&action=especial';
-    const res = await apiFetch(url, {
-      method: id ? 'PUT' : 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const data = await res?.json();
-    if (!res || !res.ok || !data?.success) {
-      notify(data?.message || 'Erro ao salvar plantão especial.', 'error');
-      return;
+    const query = id ? { route: 'plantao', action: 'especial', id } : { route: 'plantao', action: 'especial' };
+    try {
+      await fetchPlantaoJson(query, {
+        method: id ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      document.getElementById('modalPlantaoEspecial').classList.add('hidden');
+      notify('Plantão especial salvo com sucesso.', 'success');
+      await Promise.all([loadEscalas(), loadControle()]);
+    } catch (err) {
+      notify(err.message || 'Erro ao salvar plantão especial.', 'error');
     }
-
-    document.getElementById('modalPlantaoEspecial').classList.add('hidden');
-    notify('Plantão especial salvo com sucesso.', 'success');
-    await Promise.all([loadEscalas(), loadControle()]);
   });
 }
