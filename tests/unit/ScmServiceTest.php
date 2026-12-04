@@ -662,5 +662,94 @@ class ScmServiceTest extends TestCase
         $this->assertSame(1, $result['imported']);
         $this->assertSame(12, $result['auto_linked']);
     }
+
+    public function testImportBatchSyncsPvCycleFromExistingCoalescedOrNewDatesIncludingVerificado(): void
+    {
+        $repo = $this->createMockRepo();
+        $repo->method('findByScmCode')->willReturnOnConsecutiveCalls(
+            ['id' => 10],
+            ['id' => 10, 'scm' => '540001', 'data_validacao' => '2026-10-12', 'data_execucao' => '2026-09-28', 'data' => '2026-09-01'],
+            null,
+            ['id' => 11, 'scm' => '540002', 'data_validacao' => null, 'data_execucao' => '2026-11-05', 'data' => '2026-10-20']
+        );
+        $repo->method('upsert')->willReturn(true);
+        $repo->method('upsertItems')->willReturn(true);
+
+        $syncCalls = [];
+        $repo->expects($this->exactly(2))
+            ->method('updatePvCycleByScm')
+            ->willReturnCallback(function (string $scmCode, string $cycle) use (&$syncCalls): int {
+                $syncCalls[] = [$scmCode, $cycle];
+                return 1;
+            });
+
+        $rows = [
+            [
+                'SCM' => '540001',
+                'DATA' => '',
+                'DATA_EXECUÇÃO' => '',
+                'DATA_VALIDAÇÃO' => '',
+                'STATUS' => 'CONFERIDO', // maps to SCM verificado (outside PV_SYNC_STATUSES)
+                'SITE' => 'RSD',
+                'SERVIÇO' => 'Item 1',
+                'UNIDADE' => 'UN',
+                'VALOR' => '100',
+                'QTDE_EXECUÇÃO' => '1',
+                'SUBTOTAL_EXECUÇÃO' => '100',
+            ],
+            [
+                'SCM' => '540002',
+                'DATA' => '20/10/2026',
+                'DATA_EXECUÇÃO' => '05/11/2026',
+                'DATA_VALIDAÇÃO' => '',
+                'STATUS' => 'GERADO',
+                'SITE' => 'RSD',
+                'SERVIÇO' => 'Item 2',
+                'UNIDADE' => 'UN',
+                'VALOR' => '200',
+                'QTDE_EXECUÇÃO' => '1',
+                'SUBTOTAL_EXECUÇÃO' => '200',
+            ],
+        ];
+
+        $service = $this->createService($repo);
+        $result = $service->importBatch($rows);
+
+        $this->assertSame([['540001', '2026-10'], ['540002', '2026-11']], $syncCalls);
+        $this->assertSame(2, $result['pv_cycles_updated']);
+    }
+
+    public function testImportBatchSkipsPvCycleSyncWhenScmHasNoDates(): void
+    {
+        $repo = $this->createMockRepo();
+        $repo->method('findByScmCode')->willReturnOnConsecutiveCalls(
+            null,
+            ['id' => 12, 'scm' => '540003', 'data_validacao' => null, 'data_execucao' => null, 'data' => null]
+        );
+        $repo->method('upsert')->willReturn(true);
+        $repo->method('upsertItems')->willReturn(true);
+        $repo->expects($this->never())->method('updatePvCycleByScm');
+
+        $rows = [
+            [
+                'SCM' => '540003',
+                'DATA' => '',
+                'DATA_EXECUÇÃO' => '',
+                'DATA_VALIDAÇÃO' => '',
+                'STATUS' => 'GERADO',
+                'SITE' => 'RSD',
+                'SERVIÇO' => 'Item 3',
+                'UNIDADE' => 'UN',
+                'VALOR' => '50',
+                'QTDE_EXECUÇÃO' => '1',
+                'SUBTOTAL_EXECUÇÃO' => '50',
+            ],
+        ];
+
+        $service = $this->createService($repo);
+        $result = $service->importBatch($rows);
+
+        $this->assertSame(0, $result['pv_cycles_updated']);
+    }
 }
 

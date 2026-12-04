@@ -568,4 +568,120 @@ class PvServiceTest extends TestCase
 
         $this->assertArrayHasKey(1, $result);
     }
+
+    // --- SCM cycle sync ---
+
+    public function testSaveOverridesPvCycleFromLinkedScmDates(): void
+    {
+        $repo = $this->createMockRepo();
+        $repo->method('getMaxNumberPv')->willReturn('260150');
+        $repo->method('lookupLpuItem')->willReturn(['descricao' => 'Desc', 'valor' => 50.0, 'unidade' => 'UN']);
+        $repo->method('saveItem')->willReturn(1);
+        $repo->method('getWorstStatus')->willReturn('Aguardando envio');
+        $repo->expects($this->once())
+            ->method('findScmDatesByCodes')
+            ->with(['550001'])
+            ->willReturn([
+                ['scm' => '550001', 'data_validacao' => '2026-11-10', 'data_execucao' => '2026-10-05', 'data' => '2026-09-01'],
+            ]);
+
+        $savedPayload = null;
+        $repo->expects($this->once())
+            ->method('save')
+            ->willReturnCallback(function (array $d) use (&$savedPayload): int {
+                $savedPayload = $d;
+                return 99;
+            });
+
+        $data = [
+            'local' => 'Sala A',
+            'ciclo' => '2026-01', // manual cycle must be overwritten by SCM date
+            'equipamento_id' => '5',
+            'itens' => [
+                ['fatura' => 'lpu', 'lpu_origem' => 'lpu_material_clima', 'numero_item' => 100, 'quantidade' => 1, 'valor' => 50, 'scm' => '550001'],
+            ],
+        ];
+
+        $service = $this->createService($repo);
+        $id = $service->save($data);
+
+        $this->assertSame(99, $id);
+        $this->assertSame('2026-11', $savedPayload['ciclo']);
+    }
+
+    public function testUpdateOverridesPvCycleFromLinkedScmFallbackDate(): void
+    {
+        $repo = $this->createMockRepo();
+        $repo->method('lookupLpuItem')->willReturn(['descricao' => 'Desc', 'valor' => 50.0, 'unidade' => 'UN']);
+        $repo->method('deleteItemsByPvId')->willReturn(true);
+        $repo->method('saveItem')->willReturn(1);
+        $repo->method('getWorstStatus')->willReturn('Aguardando envio');
+        $repo->expects($this->once())
+            ->method('findScmDatesByCodes')
+            ->with(['550002'])
+            ->willReturn([
+                ['scm' => '550002', 'data_validacao' => null, 'data_execucao' => '2026-10-18', 'data' => '2026-09-01'],
+            ]);
+
+        $updatedPayload = null;
+        $repo->expects($this->once())
+            ->method('update')
+            ->willReturnCallback(function (array $d) use (&$updatedPayload): bool {
+                $updatedPayload = $d;
+                return true;
+            });
+
+        $data = [
+            'id' => '7',
+            'local' => 'Sala B',
+            'ciclo' => '2026-03',
+            'equipamento_id' => '5',
+            'itens' => [
+                ['fatura' => 'lpu', 'lpu_origem' => 'lpu_material_clima', 'numero_item' => 100, 'quantidade' => 1, 'valor' => 50, 'scm' => '550002'],
+            ],
+        ];
+
+        $service = $this->createService($repo);
+        $ok = $service->update($data);
+
+        $this->assertTrue($ok);
+        $this->assertSame('2026-10', $updatedPayload['ciclo']);
+    }
+
+    public function testSavePreservesProvidedCycleWhenLinkedScmHasNoDates(): void
+    {
+        $repo = $this->createMockRepo();
+        $repo->method('getMaxNumberPv')->willReturn('260150');
+        $repo->method('lookupLpuItem')->willReturn(['descricao' => 'Desc', 'valor' => 50.0, 'unidade' => 'UN']);
+        $repo->method('saveItem')->willReturn(1);
+        $repo->method('getWorstStatus')->willReturn('Aguardando envio');
+        $repo->expects($this->once())
+            ->method('findScmDatesByCodes')
+            ->with(['550003'])
+            ->willReturn([
+                ['scm' => '550003', 'data_validacao' => null, 'data_execucao' => null, 'data' => null],
+            ]);
+
+        $savedPayload = null;
+        $repo->expects($this->once())
+            ->method('save')
+            ->willReturnCallback(function (array $d) use (&$savedPayload): int {
+                $savedPayload = $d;
+                return 100;
+            });
+
+        $data = [
+            'local' => 'Sala C',
+            'ciclo' => '2026-05',
+            'equipamento_id' => '5',
+            'itens' => [
+                ['fatura' => 'lpu', 'lpu_origem' => 'lpu_material_clima', 'numero_item' => 100, 'quantidade' => 1, 'valor' => 50, 'scm' => '550003'],
+            ],
+        ];
+
+        $service = $this->createService($repo);
+        $service->save($data);
+
+        $this->assertSame('2026-05', $savedPayload['ciclo']);
+    }
 }

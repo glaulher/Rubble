@@ -3,6 +3,7 @@
 namespace App\Api\Controllers;
 
 use App\Api\Services\ScmService;
+use App\Api\Helpers\Cache;
 use App\Api\Helpers\Response;
 use App\Api\Helpers\Request;
 
@@ -91,13 +92,18 @@ class ScmController
 
             $result = $this->service->importBatch($input['rows']);
 
+            if (($result['imported'] + $result['updated']) > 0) {
+                Cache::invalidateGroup('pv_list:');
+            }
+
             Response::json([
-                'success'   => true,
-                'message'   => "Importação concluída: {$result['imported']} novos, {$result['updated']} atualizados, {$result['skipped']} ignorados",
-                'imported'  => $result['imported'],
-                'updated'   => $result['updated'],
-                'skipped'   => $result['skipped'],
-                'errors'    => $result['errors'],
+                'success'           => true,
+                'message'           => "Importação concluída: {$result['imported']} novos, {$result['updated']} atualizados, {$result['skipped']} ignorados",
+                'imported'          => $result['imported'],
+                'updated'           => $result['updated'],
+                'skipped'           => $result['skipped'],
+                'errors'            => $result['errors'],
+                'pv_cycles_updated' => $result['pv_cycles_updated'] ?? 0,
             ]);
             return;
         } catch (\Exception $e) {

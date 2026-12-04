@@ -83,6 +83,7 @@ class ScmService
 
         $grouped = $this->groupByScm($rows);
         $affectedCycles = [];
+        $pvCyclesUpdated = 0;
 
         foreach ($grouped as $scmCode => $group) {
             try {
@@ -149,6 +150,16 @@ class ScmService
 
                 $this->repository->upsertItems($scmId, $itemRows);
 
+                $effectiveDates = [
+                    'data_validacao' => $scmRecord['data_validacao'] ?? $parentData['data_validacao'],
+                    'data_execucao'  => $scmRecord['data_execucao'] ?? $parentData['data_execucao'],
+                    'data'           => $scmRecord['data'] ?? $parentData['data'],
+                ];
+                $cycle = $this->determineCycle($effectiveDates);
+                if ($cycle !== null) {
+                    $pvCyclesUpdated += $this->repository->updatePvCycleByScm($parentData['scm'], $cycle);
+                }
+
                 if (in_array($mappedStatus, self::PV_SYNC_STATUSES, true)) {
                     $affectedPvIds = $this->repository->findPvIdsByScmCode($parentData['scm']);
                     $this->repository->updatePvItemStatusByScm($parentData['scm'], $mappedStatus);
@@ -168,11 +179,8 @@ class ScmService
                     || str_contains(mb_strtoupper($parentData['atividade']), 'PREVENTIVA')
                     || str_contains(mb_strtoupper($parentData['atividade']), 'CHILLER');
 
-                if ($isPreventiva) {
-                    $cycle = $this->determineCycle($parentData);
-                    if ($cycle !== null) {
-                        $affectedCycles[$cycle] = true;
-                    }
+                if ($isPreventiva && $cycle !== null) {
+                    $affectedCycles[$cycle] = true;
                 }
 
                 if ($existing) {
@@ -196,21 +204,27 @@ class ScmService
         }
 
         return [
-            'imported'    => $imported,
-            'updated'     => $updated,
-            'skipped'     => $skipped,
-            'errors'      => $errors,
-            'auto_linked' => $autoLinkedTotal,
+            'imported'          => $imported,
+            'updated'           => $updated,
+            'skipped'           => $skipped,
+            'errors'            => $errors,
+            'auto_linked'       => $autoLinkedTotal,
+            'pv_cycles_updated' => $pvCyclesUpdated,
         ];
     }
 
-    public function determineCycle(array $data): ?string
+    public static function extractCycleFromDates(array $data): ?string
     {
         $dateStr = $data['data_validacao'] ?? $data['data_execucao'] ?? $data['data'] ?? null;
         if (!empty($dateStr) && preg_match('/^(\d{4}-\d{2})/', $dateStr, $m)) {
             return $m[1];
         }
         return null;
+    }
+
+    public function determineCycle(array $data): ?string
+    {
+        return self::extractCycleFromDates($data);
     }
 
     public function resolveParentStatus(array $itemStatuses, string $defaultStatus): string

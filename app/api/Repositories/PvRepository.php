@@ -832,4 +832,39 @@ class PvRepository extends BaseRepository
 
         return $items;
     }
+
+    /**
+     * Fetch SCM date columns ordered by most recent effective date for cycle sync.
+     *
+     * @param string[] $scmCodes
+     * @return array<int, array<string, ?string>>
+     */
+    public function findScmDatesByCodes(array $scmCodes): array
+    {
+        $codes = array_values(array_unique(array_filter(
+            array_map(static fn ($c) => trim((string) $c), $scmCodes),
+            static fn (string $c) => $c !== ''
+        )));
+        if ($codes === []) {
+            return [];
+        }
+
+        $placeholders = implode(',', array_fill(0, count($codes), '?'));
+        $types = str_repeat('s', count($codes));
+        $sql = "SELECT scm, data_validacao, data_execucao, `data`
+                FROM scm
+                WHERE scm IN ({$placeholders})
+                ORDER BY COALESCE(data_validacao, data_execucao, `data`) DESC, id DESC";
+
+        $stmt = $this->safePrepare($sql);
+        $stmt->bind_param($types, ...$codes);
+        $stmt->execute();
+        $result = $stmt->get_result();
+
+        $rows = [];
+        while ($row = $result->fetch_assoc()) {
+            $rows[] = $row;
+        }
+        return $rows;
+    }
 }

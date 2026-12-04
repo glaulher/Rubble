@@ -253,9 +253,9 @@ class ScmRepository extends BaseRepository
 
     public function cycles(): array
     {
-        $sql = "SELECT DISTINCT DATE_FORMAT(data_validacao, '%Y-%m') AS ciclo
+        $sql = "SELECT DISTINCT DATE_FORMAT(COALESCE(data_validacao, data_execucao, data), '%Y-%m') AS ciclo
                 FROM scm
-                WHERE data_validacao IS NOT NULL
+                WHERE COALESCE(data_validacao, data_execucao, data) IS NOT NULL
                 ORDER BY ciclo DESC";
         $stmt = $this->safePrepare($sql);
         $stmt->execute();
@@ -272,6 +272,18 @@ class ScmRepository extends BaseRepository
         $sql = "UPDATE pv_item SET status = ? WHERE scm = ?";
         $stmt = $this->safePrepare($sql);
         $stmt->bind_param('ss', $status, $scmCode);
+        $stmt->execute();
+        return $stmt->affected_rows;
+    }
+
+    public function updatePvCycleByScm(string $scmCode, string $cycle): int
+    {
+        $sql = "UPDATE pv p
+                JOIN pv_item pi ON pi.pv_id = p.id
+                SET p.ciclo = ?
+                WHERE pi.scm = ? AND (p.ciclo IS NULL OR p.ciclo != ?)";
+        $stmt = $this->safePrepare($sql);
+        $stmt->bind_param('sss', $cycle, $scmCode, $cycle);
         $stmt->execute();
         return $stmt->affected_rows;
     }
@@ -346,7 +358,7 @@ class ScmRepository extends BaseRepository
         }
 
         if ($ciclo !== null && $ciclo !== '') {
-            $conditions[] = 's.data_validacao >= ? AND s.data_validacao < ?';
+            $conditions[] = 'COALESCE(s.data_validacao, s.data_execucao, s.data) >= ? AND COALESCE(s.data_validacao, s.data_execucao, s.data) < ?';
             $params[] = $ciclo . '-01';
             $nextMonth = date('Y-m-d', strtotime($ciclo . '-01 +1 month'));
             $params[] = $nextMonth;

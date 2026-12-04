@@ -205,9 +205,39 @@ class PvService
         return $id;
     }
 
+    private function resolveCycleFromLinkedScms(array $items): ?string
+    {
+        $scmCodes = [];
+        foreach ($items as $item) {
+            $code = trim((string) ($item['scm'] ?? ''));
+            if ($code !== '') {
+                $scmCodes[] = $code;
+            }
+        }
+        $scmCodes = array_values(array_unique($scmCodes));
+        if ($scmCodes === []) {
+            return null;
+        }
+
+        $scmRows = $this->repository->findScmDatesByCodes($scmCodes);
+        foreach ($scmRows as $row) {
+            $cycle = ScmService::extractCycleFromDates($row);
+            if ($cycle !== null) {
+                return $cycle;
+            }
+        }
+
+        return null;
+    }
+
     public function save(array $data): int
     {
         $this->validateLpuItems($data['itens'] ?? []);
+
+        $scmCycle = $this->resolveCycleFromLinkedScms($data['itens'] ?? []);
+        if ($scmCycle !== null) {
+            $data['ciclo'] = $scmCycle;
+        }
 
         if (!isset($data['numero_pv']) || empty($data['numero_pv'])) {
             $data['numero_pv'] = $this->generateNumberPv();
@@ -260,6 +290,11 @@ class PvService
     public function update(array $data): bool
     {
         $this->validateLpuItems($data['itens'] ?? []);
+
+        $scmCycle = $this->resolveCycleFromLinkedScms($data['itens'] ?? []);
+        if ($scmCycle !== null) {
+            $data['ciclo'] = $scmCycle;
+        }
 
         if (empty($data['equipamento_id'])) {
             $data['equipamento_id'] = $this->getFornecimentoId();
