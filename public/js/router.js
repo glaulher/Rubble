@@ -23,7 +23,7 @@ import { initFilters } from '/public/js/filter-exchanges/list.js';
 import { initPdfAudit } from '/public/js/pdf-audit/audit.js';
 import { initEquipamentDashboard } from '/public/js/equipment/dashboard.js';
 import { initPreventivaDashboard } from '/public/js/preventiva/dashboard.js';
-import { initInventoryList } from '/public/js/inventory/list.js?v=34';
+import { initInventoryList } from '/public/js/inventory/list.js?v=35';
 import { loadInventoryForm } from '/public/js/inventory/form.js?v=33';
 import { initAdminAudit } from '/public/js/admin/audit.js';
 import { initPreditivaParse } from '/public/js/preditiva-parse/preditiva-parse.js';
@@ -32,7 +32,7 @@ import { initTeams } from '/public/js/teams/list.js';
 import { initPublicSign } from '/public/js/termo/public-sign.js?v=33';
 import { initHoras } from '/public/js/horas/horas-ui.js?v=70';
 
-const VIEW_VERSION = 72;
+const VIEW_VERSION = 73;
 
 export async function loadPage(url) {
   try {

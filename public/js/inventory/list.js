@@ -141,6 +141,12 @@ export async function initInventoryList() {
     csvBtn.addEventListener('click', exportInventoryCsv);
   }
 
+  const xlsxBtn = document.querySelector('[data-action="generate-xlsx"]') || document.getElementById('btnInventoryXlsx');
+  if (xlsxBtn) {
+    xlsxBtn.removeEventListener('click', exportInventoryXlsx);
+    xlsxBtn.addEventListener('click', exportInventoryXlsx);
+  }
+
   const tbody = document.getElementById('inventoryTableBody');
   if (tbody && !tbody._listenerAttached) {
     tbody._listenerAttached = true;
@@ -506,16 +512,21 @@ export function setupInventoryFilters() {
   }
 }
 
+function buildInventoryExportUrl(action) {
+  let url = '/app/api/index.php?route=inventory&action=' + encodeURIComponent(action);
+  if (inventorySearch) url += '&search=' + encodeURIComponent(inventorySearch);
+  if (inventoryStatus) url += '&status=' + encodeURIComponent(inventoryStatus);
+  if (inventoryCategory) url += '&categoria=' + encodeURIComponent(inventoryCategory);
+  return url;
+}
+
 export async function exportInventoryCsv() {
   try {
     if (typeof showToast === 'function') {
       showToast('Exportando CSV...', 'info');
     }
 
-    let url = '/app/api/index.php?route=inventory&action=export-csv';
-    if (inventorySearch) url += '&search=' + encodeURIComponent(inventorySearch);
-    if (inventoryStatus) url += '&status=' + encodeURIComponent(inventoryStatus);
-    if (inventoryCategory) url += '&categoria=' + encodeURIComponent(inventoryCategory);
+    const url = buildInventoryExportUrl('export-csv');
 
     const resp = await fetch(url);
     const result = await resp.json();
@@ -590,6 +601,63 @@ export async function exportInventoryCsv() {
   }
 }
 
+export async function exportInventoryXlsx() {
+  try {
+    if (typeof showToast === 'function') {
+      showToast('Gerando planilha Excel com fotos...', 'loading');
+    }
+
+    const url = buildInventoryExportUrl('export-xlsx');
+    const resp = await fetch(url);
+
+    if (!resp.ok) {
+      let msg = 'Erro ao exportar planilha Excel';
+      try {
+        const errJson = await resp.json();
+        if (errJson && errJson.message) msg = errJson.message;
+      } catch (_) {}
+      if (typeof showToast === 'function') {
+        showToast(msg, 'error');
+      }
+      return;
+    }
+
+    const blob = await resp.blob();
+    const _sanitize = typeof sanitizeCSV === 'function' ? sanitizeCSV : (v => (v == null ? '' : String(v)));
+    let fileName = inventorySearch && inventorySearch.trim() !== ''
+      ? 'inventario_' + _sanitize(inventorySearch.trim()).replace(/\s+/g, '_') + '.xlsx'
+      : 'inventario.xlsx';
+
+    const disposition = resp.headers && typeof resp.headers.get === 'function'
+      ? resp.headers.get('Content-Disposition')
+      : null;
+    if (disposition) {
+      const match = disposition.match(/filename="([^"]+)"/i);
+      if (match && match[1]) {
+        fileName = match[1];
+      }
+    }
+
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(objectUrl);
+
+    if (typeof showToast === 'function') {
+      showToast('Planilha Excel exportada com sucesso!', 'success');
+    }
+  } catch (e) {
+    console.error('Erro ao exportar XLSX', e);
+    if (typeof showToast === 'function') {
+      showToast('Erro ao exportar planilha Excel', 'error');
+    }
+  }
+}
+
 export async function deleteInventoryItem(id) {
   const item = inventoryList.find(function (i) { return i.id === id; });
   const itemName = item ? (item.material_nome + ' (' + (item.serial || '-') + ')') : '';
@@ -637,4 +705,5 @@ if (typeof globalThis !== 'undefined') {
     configurable: true,
   });
   globalThis.exportInventoryCsv = exportInventoryCsv;
+  globalThis.exportInventoryXlsx = exportInventoryXlsx;
 }

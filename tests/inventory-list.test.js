@@ -162,6 +162,23 @@ describe("Inventory List — View (app/Views/inventory/list.html)", function () 
     expect(tooltip.textContent.trim()).toBe("Gerar relatório CSV");
   });
 
+  it("contains Excel XLSX download button with pastel sky palette and no dark: classes", function () {
+    var xlsxBtn = document.querySelector('[data-action="generate-xlsx"]');
+    expect(xlsxBtn).not.toBeNull();
+    expect(xlsxBtn.id).toBe("btnInventoryXlsx");
+    expect(xlsxBtn.className).toContain("bg-sky-300");
+    expect(xlsxBtn.className).toContain("text-sky-800");
+    expect(xlsxBtn.className).not.toContain("shadow-lg");
+    expect(htmlContent).not.toMatch(/\bdark:[a-zA-Z0-9_\-\[\]#\/]+/);
+
+    var svg = xlsxBtn.querySelector("svg");
+    expect(svg).not.toBeNull();
+
+    var tooltip = xlsxBtn.parentElement.querySelector("span");
+    expect(tooltip).not.toBeNull();
+    expect(tooltip.textContent.trim()).toBe("Gerar planilha Excel com fotos (.xlsx)");
+  });
+
   it("contains category filter select with expected categories", function () {
     var select = document.getElementById("inventoryCategoryFilter");
     expect(select).not.toBeNull();
@@ -628,6 +645,84 @@ describe("Inventory List — Controller & Logic (public/js/inventory/list.js)", 
       await globalThis.exportInventoryCsv();
 
       expect(downloadCsvCalls.length).toBe(0);
+      expect(toastCalls.some((t) => t.type === "error" && t.msg.includes("Nenhum dado"))).toBe(true);
+    });
+  });
+
+  describe("exportInventoryXlsx", function () {
+    it("fetches action=export-xlsx with filters and triggers blob download", async function () {
+      toastCalls = [];
+      globalThis.inventorySearch = "Strada";
+      globalThis.inventoryStatus = "em_posse";
+      globalThis.inventoryCategory = "veiculo";
+
+      var calledUrl = "";
+      globalThis.fetch = async function (url) {
+        calledUrl = url;
+        return {
+          ok: true,
+          headers: {
+            get: function (name) {
+              return name === "Content-Disposition" ? 'attachment; filename="inventario_Strada.xlsx"' : null;
+            },
+          },
+          blob: async () => new Blob(["xlsx-bytes"], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
+        };
+      };
+
+      var origCreateObjectURL = URL.createObjectURL;
+      var origRevokeObjectURL = URL.revokeObjectURL;
+      var createdUrls = [];
+      var revokedUrls = [];
+      URL.createObjectURL = function () {
+        createdUrls.push("blob:inv-1");
+        return "blob:inv-1";
+      };
+      URL.revokeObjectURL = function (u) {
+        revokedUrls.push(u);
+      };
+
+      var origCreateElement = document.createElement.bind(document);
+      var downloadedAnchor = null;
+      document.createElement = function (tag) {
+        var el = origCreateElement(tag);
+        if (tag === "a") {
+          downloadedAnchor = el;
+          el.click = function () {};
+        }
+        return el;
+      };
+
+      try {
+        await globalThis.exportInventoryXlsx();
+      } finally {
+        URL.createObjectURL = origCreateObjectURL;
+        URL.revokeObjectURL = origRevokeObjectURL;
+        document.createElement = origCreateElement;
+      }
+
+      expect(calledUrl).toContain("action=export-xlsx");
+      expect(calledUrl).toContain("search=Strada");
+      expect(calledUrl).toContain("status=em_posse");
+      expect(calledUrl).toContain("categoria=veiculo");
+      expect(createdUrls).toEqual(["blob:inv-1"]);
+      expect(revokedUrls).toEqual(["blob:inv-1"]);
+      expect(downloadedAnchor).not.toBeNull();
+      expect(downloadedAnchor.download).toBe("inventario_Strada.xlsx");
+      expect(toastCalls.some((t) => t.type === "success")).toBe(true);
+    });
+
+    it("shows error toast when backend returns non-OK JSON response", async function () {
+      toastCalls = [];
+      globalThis.fetch = async function () {
+        return {
+          ok: false,
+          json: async () => ({ success: false, message: "Nenhum dado encontrado para exportar." }),
+        };
+      };
+
+      await globalThis.exportInventoryXlsx();
+
       expect(toastCalls.some((t) => t.type === "error" && t.msg.includes("Nenhum dado"))).toBe(true);
     });
   });

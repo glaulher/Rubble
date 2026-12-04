@@ -24,12 +24,14 @@ class InventoryController
         if ($method === 'GET') {
             if ($action === 'photo') {
                 $this->photo();
-            } elseif ($action === 'get' || (isset($_GET['id']) && $action !== 'technicians' && $action !== 'export-csv')) {
+            } elseif ($action === 'get' || (isset($_GET['id']) && $action !== 'technicians' && $action !== 'export-csv' && $action !== 'export-xlsx')) {
                 $this->get();
             } elseif ($action === 'technicians') {
                 $this->technicians();
             } elseif ($action === 'export-csv') {
                 $this->exportCsv();
+            } elseif ($action === 'export-xlsx') {
+                $this->exportXlsx();
             } else {
                 $this->list();
             }
@@ -93,6 +95,56 @@ class InventoryController
         $limit = max(1, min(10000, (int)($_GET['limit'] ?? 10000)));
         $res = $this->service->list($filters, $limit, 0);
         Response::json($res);
+    }
+
+    public function exportXlsx(): void
+    {
+        $filters = [
+            'search' => $_GET['search'] ?? '',
+            'status' => $_GET['status'] ?? '',
+            'categoria' => $_GET['categoria'] ?? ''
+        ];
+
+        $res = $this->service->exportXlsx($filters);
+        if (!($res['success'] ?? false)) {
+            Response::json(
+                ['success' => false, 'message' => $res['message'] ?? 'Erro ao exportar planilha Excel.'],
+                (int) ($res['code'] ?? 400)
+            );
+            return;
+        }
+
+        $outputPath = (string) ($res['output_path'] ?? '');
+        if ($outputPath === '' || !is_file($outputPath)) {
+            Response::json(['success' => false, 'message' => 'Arquivo Excel não foi gerado.'], 500);
+            return;
+        }
+
+        $rawSearch = trim((string) $filters['search']);
+        $safeSuffix = $rawSearch !== ''
+            ? '_' . preg_replace('/[^a-zA-Z0-9_-]+/', '_', $rawSearch)
+            : '';
+        $safeSuffix = trim($safeSuffix, '_');
+        $downloadName = $safeSuffix !== '' ? 'inventario_' . $safeSuffix . '.xlsx' : 'inventario.xlsx';
+
+        if (Response::$exitEnabled && ob_get_level()) {
+            ob_end_clean();
+        }
+
+        if (!headers_sent()) {
+            header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+            header('Content-Disposition: attachment; filename="' . $downloadName . '"');
+            header('Content-Length: ' . (string) filesize($outputPath));
+            header('Access-Control-Expose-Headers: Content-Disposition');
+            header('Cache-Control: no-cache, no-store, must-revalidate');
+        }
+
+        readfile($outputPath);
+        @unlink($outputPath);
+
+        if (Response::$exitEnabled) {
+            exit;
+        }
     }
 
     public function create(array|object|null $user = null): void

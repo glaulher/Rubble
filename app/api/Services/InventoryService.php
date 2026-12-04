@@ -12,12 +12,14 @@ class InventoryService
 {
     private InventoryRepository $repository;
     private string $imageDir;
+    private string $pythonExporterPath;
     private const ALLOWED_CATEGORIES = ['veiculo', 'ferramenta', 'material', 'celular_ti', 'equipamento', 'outros'];
 
-    public function __construct(InventoryRepository $repository, ?string $imageDir = null)
+    public function __construct(InventoryRepository $repository, ?string $imageDir = null, ?string $pythonExporterPath = null)
     {
         $this->repository = $repository;
         $this->imageDir = $imageDir ?? SolicitacaoCompraRepository::IMAGE_DIR;
+        $this->pythonExporterPath = $pythonExporterPath ?? dirname(__DIR__) . '/Python/inventory_xlsx_exporter.py';
     }
 
     public function list(array $filters, int $limit, int $offset): array
@@ -209,6 +211,124 @@ class InventoryService
             'success' => true,
             'data' => $this->repository->getDistinctTechnicians(),
         ];
+    }
+
+    /**
+     * Resolve safe absolute paths for existing item photos inside $this->imageDir.
+     *
+     * @param string[] $fotos
+     * @return string[]
+     */
+    private function resolveSafePhotoPaths(array $fotos): array
+    {
+        $paths = [];
+        $baseDir = rtrim($this->imageDir, '/\\');
+        foreach ($fotos as $filename) {
+            $trimmed = trim((string) $filename);
+            $safeName = basename($trimmed);
+            if ($safeName === '' || $safeName !== $trimmed) {
+                continue;
+            }
+            $fullPath = $baseDir . '/' . $safeName;
+            if (is_file($fullPath)) {
+                $paths[] = $fullPath;
+            }
+        }
+        return $paths;
+    }
+
+    /**
+     * Export filtered inventory items to an .xlsx file with 100x100 embedded photos.
+     */
+    public function exportXlsx(array $filters): array
+    {
+        $items = $this->repository->list($filters, 10000, 0);
+        if (empty($items)) {
+            return [
+                'success' => false,
+                'message' => 'Nenhum dado encontrado para exportar.',
+                'code' => 404,
+            ];
+        }
+
+        if (!is_file($this->pythonExporterPath) || !is_readable($this->pythonExporterPath)) {
+            return [
+                'success' => false,
+                'message' => 'Exportador Excel não encontrado no servidor.',
+                'code' => 500,
+            ];
+        }
+
+        $tempDir = sys_get_temp_dir() . '/rubble_inventory_export';
+        if (!is_dir($tempDir)) {
+            @mkdir($tempDir, 0775, true);
+        }
+
+        $token = date('Ymd_His') . '_' . bin2hex(random_bytes(4));
+        $inputJsonPath = $tempDir . '/inventory_' . $token . '.json';
+        $outputXlsxPath = $tempDir . '/inventario_' . $token . '.xlsx';
+
+        $payloadItems = array_map(function (array $item): array {
+            $fotos = is_array($item['fotos'] ?? null) ? $item['fotos'] : [];
+            $item['photo_paths'] = $this->resolveSafePhotoPaths($fotos);
+            return $item;
+        }, $items);
+
+        @set_time_limit(120);
+
+        try {
+            $jsonPayload = json_encode(['items' => $payloadItems], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+            if (file_put_contents($inputJsonPath, $jsonPayload) === false) {
+                return [
+                    'success' => false,
+                    'message' => 'Falha ao preparar dados para exportação.',
+                    'code' => 500,
+                ];
+            }
+
+            $cmd = sprintf(
+                'python3 %s --input %s --output %s 2>&1',
+                escapeshellarg($this->pythonExporterPath),
+                escapeshellarg($inputJsonPath),
+                escapeshellarg($outputXlsxPath)
+            );
+
+            $outputLines = [];
+            $returnCode = 0;
+            exec($cmd, $outputLines, $returnCode);
+
+            if ($returnCode !== 0 || !is_file($outputXlsxPath)) {
+                error_log('Inventory exportXlsx error: ' . implode("\n", $outputLines));
+                if (is_file($outputXlsxPath)) {
+                    @unlink($outputXlsxPath);
+                }
+                return [
+                    'success' => false,
+                    'message' => 'Erro ao gerar planilha Excel.',
+                    'code' => 500,
+                ];
+            }
+
+            return [
+                'success' => true,
+                'output_path' => $outputXlsxPath,
+                'count' => count($items),
+            ];
+        } catch (\Throwable $e) {
+            error_log('Inventory exportXlsx exception: ' . $e->getMessage());
+            if (is_file($outputXlsxPath)) {
+                @unlink($outputXlsxPath);
+            }
+            return [
+                'success' => false,
+                'message' => 'Erro ao gerar planilha Excel.',
+                'code' => 500,
+            ];
+        } finally {
+            if (is_file($inputJsonPath)) {
+                @unlink($inputJsonPath);
+            }
+        }
     }
 
     private function validate(array $data): array
