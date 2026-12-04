@@ -30,50 +30,104 @@ class PlantaoService
 
     public function resolveCompetenciaRange(string $competencia): array
     {
+        return $this->resolveCycleRange($competencia, '16_15');
+    }
+
+    public function resolveCycleRange(
+        string $competencia,
+        string $tipoCiclo = '16_15',
+        ?string $customInicio = null,
+        ?string $customFim = null
+    ): array {
         $competencia = trim($competencia);
         if (!preg_match('/^(\d{4})-(0[1-9]|1[0-2])$/', $competencia)) {
             throw new InvalidArgumentException('Competência inválida. Utilize o formato AAAA-MM.');
         }
 
-        $fimDate = DateTimeImmutable::createFromFormat('Y-m-d', $competencia . '-15');
-        if (!$fimDate) {
+        $tipoCiclo = trim($tipoCiclo) !== '' ? trim($tipoCiclo) : '16_15';
+        $baseMonth = DateTimeImmutable::createFromFormat('Y-m-d', $competencia . '-01');
+        if (!$baseMonth) {
             throw new InvalidArgumentException('Competência inválida. Utilize o formato AAAA-MM.');
         }
 
-        $inicioDate = $fimDate->modify('-1 month')->setDate(
-            (int) $fimDate->modify('-1 month')->format('Y'),
-            (int) $fimDate->modify('-1 month')->format('m'),
-            16
-        );
+        if ($tipoCiclo === 'custom') {
+            $inicio = $this->normalizeOptionalDate($customInicio, 'Data início');
+            $fim = $this->normalizeOptionalDate($customFim, 'Data fim');
+            if ($inicio === null || $fim === null) {
+                throw new InvalidArgumentException('Informe data início e data fim para o ciclo personalizado.');
+            }
+            if ($fim < $inicio) {
+                throw new InvalidArgumentException('Data fim não pode ser anterior à data início.');
+            }
+            return [
+                'inicio' => $inicio,
+                'fim' => $fim,
+                'tipo_ciclo' => 'custom',
+            ];
+        }
+
+        if ($tipoCiclo === '01_31') {
+            return [
+                'inicio' => $baseMonth->format('Y-m-01'),
+                'fim' => $baseMonth->format('Y-m-t'),
+                'tipo_ciclo' => '01_31',
+            ];
+        }
+
+        $prevMonth = $baseMonth->modify('-1 month');
+        if ($tipoCiclo === '21_20') {
+            return [
+                'inicio' => $prevMonth->format('Y-m-21'),
+                'fim' => $baseMonth->format('Y-m-20'),
+                'tipo_ciclo' => '21_20',
+            ];
+        }
+
+        if ($tipoCiclo !== '16_15') {
+            throw new InvalidArgumentException('Tipo de ciclo inválido.');
+        }
 
         return [
-            'inicio' => $inicioDate->format('Y-m-d'),
-            'fim' => $fimDate->format('Y-m-d'),
+            'inicio' => $prevMonth->format('Y-m-16'),
+            'fim' => $baseMonth->format('Y-m-15'),
+            'tipo_ciclo' => '16_15',
         ];
     }
 
-    public function computeDistinctSobreavisoDaysByColaborador(
+    public function resolvePreviousCompetencia(string $competencia): string
+    {
+        $baseMonth = DateTimeImmutable::createFromFormat('Y-m-d', trim($competencia) . '-01');
+        if (!$baseMonth) {
+            throw new InvalidArgumentException('Competência inválida.');
+        }
+
+        return $baseMonth->modify('-1 month')->format('Y-m');
+    }
+
+    public function computeSobreavisoMinutesByColaborador(
         string $dataInicio,
         string $dataFim,
         array $anotacoes,
         array $escalas,
-        array $especiais
+        array $especiais,
+        array $heRegistros
     ): array {
-        $daysByColaborador = [];
+        $heByColabDay = [];
+        foreach ($heRegistros as $row) {
+            $colabId = (int) ($row['colaborador_id'] ?? 0);
+            $day = (string) ($row['data'] ?? '');
+            $min = max(0, (int) ($row['he_min'] ?? 0));
+            if ($colabId > 0 && $day >= $dataInicio && $day <= $dataFim) {
+                $heByColabDay[$colabId][$day] = ($heByColabDay[$colabId][$day] ?? 0) + $min;
+            }
+        }
 
+        $fullDaysByColab = [];
         foreach ($anotacoes as $row) {
             $colabId = (int) ($row['colaborador_id'] ?? 0);
             $day = (string) ($row['data'] ?? '');
             if ($colabId > 0 && $day >= $dataInicio && $day <= $dataFim) {
-                $daysByColaborador[$colabId][$day] = true;
-            }
-        }
-
-        foreach ($especiais as $row) {
-            $colabId = (int) ($row['colaborador_id'] ?? 0);
-            $day = (string) ($row['data'] ?? '');
-            if ($colabId > 0 && $day >= $dataInicio && $day <= $dataFim) {
-                $daysByColaborador[$colabId][$day] = true;
+                $fullDaysByColab[$colabId][$day] = true;
             }
         }
 
@@ -95,24 +149,63 @@ class PlantaoService
             $end = new DateTimeImmutable($clampedEnd);
             $oneDay = new DateInterval('P1D');
             while ($cursor <= $end) {
-                $daysByColaborador[$colabId][$cursor->format('Y-m-d')] = true;
+                $fullDaysByColab[$colabId][$cursor->format('Y-m-d')] = true;
                 $cursor = $cursor->add($oneDay);
             }
         }
 
-        $counts = [];
-        foreach ($daysByColaborador as $colabId => $daySet) {
-            $counts[(int) $colabId] = count($daySet);
+        $especialByColabDay = [];
+        foreach ($especiais as $row) {
+            $colabId = (int) ($row['colaborador_id'] ?? 0);
+            $day = (string) ($row['data'] ?? '');
+            if ($colabId <= 0 || $day < $dataInicio || $day > $dataFim) {
+                continue;
+            }
+            $durMin = $this->calculateEspecialDurationMinutes(
+                (string) ($row['horario_inicio'] ?? ''),
+                (string) ($row['horario_fim'] ?? '')
+            );
+            $especialByColabDay[$colabId][$day] = ($especialByColabDay[$colabId][$day] ?? 0) + $durMin;
         }
 
-        return $counts;
+        $allColabIds = array_unique(array_merge(array_keys($fullDaysByColab), array_keys($especialByColabDay)));
+        $totals = [];
+
+        foreach ($allColabIds as $colabId) {
+            $days = array_unique(array_merge(
+                array_keys($fullDaysByColab[$colabId] ?? []),
+                array_keys($especialByColabDay[$colabId] ?? [])
+            ));
+
+            $sumMin = 0;
+            foreach ($days as $day) {
+                if (isset($fullDaysByColab[$colabId][$day])) {
+                    $weekday = (int) (new DateTimeImmutable($day))->format('N');
+                    $baseMin = ($weekday >= 6) ? 1440 : 960;
+                } else {
+                    $baseMin = (int) ($especialByColabDay[$colabId][$day] ?? 0);
+                }
+                $heDoDia = (int) ($heByColabDay[$colabId][$day] ?? 0);
+                $sumMin += max(0, $baseMin - $heDoDia);
+            }
+            $totals[(int) $colabId] = $sumMin;
+        }
+
+        return $totals;
     }
 
     public function getControle(string $competencia, array $filters = []): array
     {
-        $range = $this->resolveCompetenciaRange($competencia);
+        $tipoCiclo = (string) ($filters['tipo_ciclo'] ?? '16_15');
+        $customInicio = isset($filters['data_inicio']) ? (string) $filters['data_inicio'] : null;
+        $customFim = isset($filters['data_fim']) ? (string) $filters['data_fim'] : null;
+
+        $range = $this->resolveCycleRange($competencia, $tipoCiclo, $customInicio, $customFim);
+        $previousCompetencia = $this->resolvePreviousCompetencia($competencia);
+
         $rows = $this->repository->listControleByCompetencia(
             $competencia,
+            $previousCompetencia,
             $range['inicio'],
             $range['fim'],
             $filters
@@ -121,31 +214,49 @@ class PlantaoService
         $anotacoes = $this->repository->listSobreavisoAnotacaoDias($range['inicio'], $range['fim']);
         $escalas = $this->repository->listEscalasColaboradoresInRange($range['inicio'], $range['fim']);
         $especiais = $this->repository->listPlantaoEspecialColaboradoresInRange($range['inicio'], $range['fim']);
+        $heRegistros = $this->repository->listHePorDiaInRange($range['inicio'], $range['fim']);
 
-        $sobreavisoCounts = $this->computeDistinctSobreavisoDaysByColaborador(
+        $sobreavisoMinByColab = $this->computeSobreavisoMinutesByColaborador(
             $range['inicio'],
             $range['fim'],
             $anotacoes,
             $escalas,
-            $especiais
+            $especiais,
+            $heRegistros
         );
 
         $totalColaboradores = 0;
         $pendentes = 0;
         $lancados = 0;
         $heTotalMin = 0;
-        $sobreavisoTotal = 0.0;
+        $sobreavisoTotalMin = 0;
         $dados = [];
 
         foreach ($rows as $row) {
             $colabId = (int) $row['colaborador_id'];
-            $heCalculadaMin = (int) ($row['he_calculada_min'] ?? 0);
-            $manualMin = $row['total_horas_manual_min'] !== null ? (int) $row['total_horas_manual_min'] : null;
-            $heEfetivoMin = $manualMin ?? $heCalculadaMin;
 
-            $sobreavisoCalc = (int) ($sobreavisoCounts[$colabId] ?? 0);
-            $manualSobreaviso = $row['total_sobreaviso_manual'] !== null ? (float) $row['total_sobreaviso_manual'] : null;
-            $sobreavisoEfetivo = $manualSobreaviso ?? (float) $sobreavisoCalc;
+            $hePeriodoMin = max(0, (int) ($row['he_calculada_min'] ?? 0));
+            $heAnteriorMin = ((int) ($row['prev_carry_over_he'] ?? 0) === 1)
+                ? max(0, (int) ($row['prev_carry_over_he_min'] ?? 0))
+                : 0;
+            $heCalculadaTotalMin = $hePeriodoMin + $heAnteriorMin;
+            $manualHeMin = $row['total_horas_manual_min'] !== null ? (int) $row['total_horas_manual_min'] : null;
+            $heEfetivoMin = $manualHeMin ?? $heCalculadaTotalMin;
+
+            $sobreavisoPeriodoMin = (int) ($sobreavisoMinByColab[$colabId] ?? 0);
+            $sobreavisoAnteriorMin = ((int) ($row['prev_carry_over_sobreaviso'] ?? 0) === 1)
+                ? max(0, (int) ($row['prev_carry_over_sobreaviso_min'] ?? 0))
+                : 0;
+            $sobreavisoCalcTotalMin = $sobreavisoPeriodoMin + $sobreavisoAnteriorMin;
+            $manualSobreavisoMin = $row['total_sobreaviso_manual_min'] !== null
+                ? (int) $row['total_sobreaviso_manual_min']
+                : null;
+            $sobreavisoEfetivoMin = $manualSobreavisoMin ?? $sobreavisoCalcTotalMin;
+
+            $carrySobreaviso = ((int) ($row['carry_over_sobreaviso'] ?? 0)) === 1;
+            $carrySobreavisoMin = max(0, (int) ($row['carry_over_sobreaviso_min'] ?? 0));
+            $carryHe = ((int) ($row['carry_over_he'] ?? 0)) === 1;
+            $carryHeMin = max(0, (int) ($row['carry_over_he_min'] ?? 0));
 
             $isLancado = ((int) ($row['lancado'] ?? 0)) === 1;
 
@@ -156,7 +267,7 @@ class PlantaoService
                 $pendentes++;
             }
             $heTotalMin += $heEfetivoMin;
-            $sobreavisoTotal += $sobreavisoEfetivo;
+            $sobreavisoTotalMin += $sobreavisoEfetivoMin;
 
             $dados[] = [
                 'colaborador_id' => $colabId,
@@ -166,15 +277,32 @@ class PlantaoService
                 'cc_cadastro' => $row['cc_cadastro'] !== null ? (string) $row['cc_cadastro'] : null,
                 'funcao' => $row['funcao'] !== null ? (string) $row['funcao'] : null,
                 'turno' => $row['turno'] !== null ? (string) $row['turno'] : null,
-                'he_calculada_min' => $heCalculadaMin,
-                'he_calculada_fmt' => $this->formatMinutes($heCalculadaMin),
-                'total_horas_manual_min' => $manualMin,
-                'total_horas_manual_fmt' => $manualMin !== null ? $this->formatMinutes($manualMin) : null,
+                'he_periodo_min' => $hePeriodoMin,
+                'he_periodo_fmt' => $this->formatMinutes($hePeriodoMin),
+                'he_anterior_min' => $heAnteriorMin,
+                'he_anterior_fmt' => $this->formatMinutes($heAnteriorMin),
+                'he_calculada_min' => $heCalculadaTotalMin,
+                'he_calculada_fmt' => $this->formatMinutes($heCalculadaTotalMin),
+                'total_horas_manual_min' => $manualHeMin,
+                'total_horas_manual_fmt' => $manualHeMin !== null ? $this->formatMinutes($manualHeMin) : null,
                 'total_horas_efetivo_min' => $heEfetivoMin,
                 'total_horas_efetivo_fmt' => $this->formatMinutes($heEfetivoMin),
-                'sobreaviso_calculado' => $sobreavisoCalc,
-                'total_sobreaviso_manual' => $manualSobreaviso,
-                'sobreaviso_efetivo' => $sobreavisoEfetivo,
+                'sobreaviso_periodo_min' => $sobreavisoPeriodoMin,
+                'sobreaviso_periodo_fmt' => $this->formatMinutes($sobreavisoPeriodoMin),
+                'sobreaviso_anterior_min' => $sobreavisoAnteriorMin,
+                'sobreaviso_anterior_fmt' => $this->formatMinutes($sobreavisoAnteriorMin),
+                'sobreaviso_calculado_min' => $sobreavisoCalcTotalMin,
+                'sobreaviso_calculado_fmt' => $this->formatMinutes($sobreavisoCalcTotalMin),
+                'total_sobreaviso_manual_min' => $manualSobreavisoMin,
+                'total_sobreaviso_manual_fmt' => $manualSobreavisoMin !== null ? $this->formatMinutes($manualSobreavisoMin) : null,
+                'sobreaviso_efetivo_min' => $sobreavisoEfetivoMin,
+                'sobreaviso_efetivo_fmt' => $this->formatMinutes($sobreavisoEfetivoMin),
+                'carry_over_sobreaviso' => $carrySobreaviso,
+                'carry_over_sobreaviso_min' => $carrySobreavisoMin,
+                'carry_over_sobreaviso_fmt' => $this->formatMinutes($carrySobreavisoMin),
+                'carry_over_he' => $carryHe,
+                'carry_over_he_min' => $carryHeMin,
+                'carry_over_he_fmt' => $this->formatMinutes($carryHeMin),
                 'lancado' => $isLancado,
                 'data_lancamento' => $row['data_lancamento'] ?? null,
                 'data_prevista_pagamento' => $row['data_prevista_pagamento'] ?? null,
@@ -185,14 +313,16 @@ class PlantaoService
 
         return [
             'competencia' => $competencia,
-            'periodo' => $range,
+            'tipo_ciclo' => $range['tipo_ciclo'],
+            'periodo' => ['inicio' => $range['inicio'], 'fim' => $range['fim']],
             'kpis' => [
                 'total_colaboradores' => $totalColaboradores,
                 'pendentes' => $pendentes,
                 'lancados' => $lancados,
                 'he_total_min' => $heTotalMin,
                 'he_total' => $this->formatMinutes($heTotalMin),
-                'sobreaviso_total' => round($sobreavisoTotal, 2),
+                'sobreaviso_total_min' => $sobreavisoTotalMin,
+                'sobreaviso_total_fmt' => $this->formatMinutes($sobreavisoTotalMin),
             ],
             'centros_de_custo' => $this->repository->listCentrosDeCustoOptions(),
             'dados' => $dados,
@@ -211,29 +341,38 @@ class PlantaoService
 
         $cc = $this->normalizeOptionalString($payload['cc'] ?? null, 100, 'Centro de Custo');
 
-        $manualMin = null;
-        if (isset($payload['total_horas_manual_min']) && $payload['total_horas_manual_min'] !== '' && $payload['total_horas_manual_min'] !== null) {
-            $manualMin = (int) $payload['total_horas_manual_min'];
-            if ($manualMin < 0) {
-                throw new InvalidArgumentException('Total de horas manual não pode ser negativo.');
-            }
-        } elseif (isset($payload['total_horas_manual']) && trim((string) $payload['total_horas_manual']) !== '') {
-            $manualStr = trim((string) $payload['total_horas_manual']);
-            if (!preg_match('/^\d{1,4}:[0-5]\d$/', $manualStr)) {
-                throw new InvalidArgumentException('Total de horas manual inválido. Utilize o formato HH:MM.');
-            }
-            $manualMin = $this->parseHoursToMinutes($manualStr);
+        $manualMin = $this->resolveOptionalHoursInput(
+            $payload['total_horas_manual_min'] ?? null,
+            $payload['total_horas_manual'] ?? null,
+            'Total de horas manual'
+        );
+
+        $manualSobreavisoMin = $this->resolveOptionalHoursInput(
+            $payload['total_sobreaviso_manual_min'] ?? null,
+            $payload['total_sobreaviso_manual'] ?? null,
+            'Total de sobreaviso manual'
+        );
+
+        $carrySobreaviso = filter_var($payload['carry_over_sobreaviso'] ?? false, FILTER_VALIDATE_BOOLEAN) ? 1 : 0;
+        $carrySobreavisoMin = 0;
+        if ($carrySobreaviso === 1) {
+            $parsedCarry = $this->resolveOptionalHoursInput(
+                $payload['carry_over_sobreaviso_min'] ?? null,
+                $payload['carry_over_sobreaviso_horas'] ?? null,
+                'Horas de sobreaviso para o próximo ciclo'
+            );
+            $carrySobreavisoMin = $parsedCarry ?? 0;
         }
 
-        $manualSobreaviso = null;
-        if (isset($payload['total_sobreaviso_manual']) && trim((string) $payload['total_sobreaviso_manual']) !== '') {
-            if (!is_numeric($payload['total_sobreaviso_manual'])) {
-                throw new InvalidArgumentException('Total de sobreaviso manual inválido.');
-            }
-            $manualSobreaviso = round((float) $payload['total_sobreaviso_manual'], 2);
-            if ($manualSobreaviso < 0) {
-                throw new InvalidArgumentException('Total de sobreaviso manual não pode ser negativo.');
-            }
+        $carryHe = filter_var($payload['carry_over_he'] ?? false, FILTER_VALIDATE_BOOLEAN) ? 1 : 0;
+        $carryHeMin = 0;
+        if ($carryHe === 1) {
+            $parsedCarryHe = $this->resolveOptionalHoursInput(
+                $payload['carry_over_he_min'] ?? null,
+                $payload['carry_over_he_horas'] ?? null,
+                'Horas extras para o próximo ciclo'
+            );
+            $carryHeMin = $parsedCarryHe ?? 0;
         }
 
         $lancado = filter_var($payload['lancado'] ?? false, FILTER_VALIDATE_BOOLEAN) ? 1 : 0;
@@ -249,7 +388,11 @@ class PlantaoService
             'competencia' => $competencia,
             'cc' => $cc,
             'total_horas_manual_min' => $manualMin,
-            'total_sobreaviso_manual' => $manualSobreaviso,
+            'total_sobreaviso_manual_min' => $manualSobreavisoMin,
+            'carry_over_sobreaviso' => $carrySobreaviso,
+            'carry_over_sobreaviso_min' => $carrySobreavisoMin,
+            'carry_over_he' => $carryHe,
+            'carry_over_he_min' => $carryHeMin,
             'lancado' => $lancado,
             'data_lancamento' => $dataLancamento,
             'data_prevista_pagamento' => $dataPrevistaPagamento,
@@ -262,6 +405,18 @@ class PlantaoService
         }
 
         return $saved;
+    }
+
+    public function deleteControleLinha(int $colaboradorId, string $competencia, ?string $username = null): bool
+    {
+        if ($colaboradorId <= 0) {
+            throw new InvalidArgumentException('Colaborador é obrigatório.');
+        }
+
+        $competencia = trim($competencia);
+        $this->resolveCompetenciaRange($competencia);
+
+        return $this->repository->hideControleCompetencia($colaboradorId, $competencia, $username);
     }
 
     public function getOptions(): array
@@ -492,6 +647,41 @@ class PlantaoService
         }
 
         return $str;
+    }
+
+    private function resolveOptionalHoursInput(mixed $rawMin, mixed $rawHhmm, string $fieldLabel): ?int
+    {
+        if ($rawMin !== null && $rawMin !== '') {
+            $min = (int) $rawMin;
+            if ($min < 0) {
+                throw new InvalidArgumentException("{$fieldLabel} não pode ser negativo.");
+            }
+            return $min;
+        }
+
+        $str = trim((string) ($rawHhmm ?? ''));
+        if ($str === '') {
+            return null;
+        }
+
+        if (!preg_match('/^\d{1,4}:[0-5]\d$/', $str)) {
+            throw new InvalidArgumentException("{$fieldLabel} inválido. Utilize o formato HH:MM.");
+        }
+
+        return $this->parseHoursToMinutes($str);
+    }
+
+    private function calculateEspecialDurationMinutes(string $inicio, string $fim): int
+    {
+        if (!preg_match('/^(\d{2}):(\d{2})/', trim($inicio), $mIni) || !preg_match('/^(\d{2}):(\d{2})/', trim($fim), $mFim)) {
+            return 0;
+        }
+        $startMin = ((int) $mIni[1] * 60) + (int) $mIni[2];
+        $endMin = ((int) $mFim[1] * 60) + (int) $mFim[2];
+        if ($endMin <= $startMin) {
+            return (1440 - $startMin) + $endMin;
+        }
+        return $endMin - $startMin;
     }
 
     private function formatMinutes(int $minutes): string

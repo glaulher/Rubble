@@ -25,6 +25,15 @@ class PlantaoController
                 : date('Y-m');
 
             $filters = [
+                'tipo_ciclo' => isset($_GET['tipo_ciclo']) && trim((string) $_GET['tipo_ciclo']) !== ''
+                    ? trim((string) $_GET['tipo_ciclo'])
+                    : '16_15',
+                'data_inicio' => isset($_GET['data_inicio']) && trim((string) $_GET['data_inicio']) !== ''
+                    ? trim((string) $_GET['data_inicio'])
+                    : null,
+                'data_fim' => isset($_GET['data_fim']) && trim((string) $_GET['data_fim']) !== ''
+                    ? trim((string) $_GET['data_fim'])
+                    : null,
                 'cc' => isset($_GET['cc']) && trim((string) $_GET['cc']) !== '' ? trim((string) $_GET['cc']) : null,
                 'status_lancamento' => isset($_GET['status_lancamento']) && trim((string) $_GET['status_lancamento']) !== ''
                     ? trim((string) $_GET['status_lancamento'])
@@ -53,6 +62,29 @@ class PlantaoController
             Response::json([
                 'success' => true,
                 'message' => 'Controle atualizado com sucesso.',
+            ]);
+            return;
+        } catch (\Exception $e) {
+            Response::error($e->getMessage(), 400);
+            return;
+        } catch (\Throwable $e) {
+            Response::serverError($e);
+            return;
+        }
+    }
+
+    public function deleteControle(?array $bodyOverride = null, mixed $authUser = null): void
+    {
+        try {
+            $body = $bodyOverride ?? Request::body();
+            $colaboradorId = (int) ($_GET['colaborador_id'] ?? $body['colaborador_id'] ?? 0);
+            $competencia = trim((string) ($_GET['competencia'] ?? $body['competencia'] ?? ''));
+            $username = $this->extractUsername($authUser);
+
+            $this->service->deleteControleLinha($colaboradorId, $competencia, $username);
+            Response::json([
+                'success' => true,
+                'message' => 'Registro removido deste ciclo.',
             ]);
             return;
         } catch (\Exception $e) {

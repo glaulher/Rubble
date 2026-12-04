@@ -8,6 +8,7 @@ class PlantaoRepository extends BaseRepository
 {
     public function listControleByCompetencia(
         string $competencia,
+        string $previousCompetencia,
         string $dataInicio,
         string $dataFim,
         array $filters = []
@@ -24,6 +25,15 @@ class PlantaoRepository extends BaseRepository
                     COALESCE(he.he_calculada_min, 0) AS he_calculada_min,
                     l.total_horas_manual_min,
                     l.total_sobreaviso_manual,
+                    l.total_sobreaviso_manual_min,
+                    COALESCE(l.carry_over_sobreaviso, 0) AS carry_over_sobreaviso,
+                    COALESCE(l.carry_over_sobreaviso_min, 0) AS carry_over_sobreaviso_min,
+                    COALESCE(l.carry_over_he, 0) AS carry_over_he,
+                    COALESCE(l.carry_over_he_min, 0) AS carry_over_he_min,
+                    COALESCE(prev.carry_over_sobreaviso, 0) AS prev_carry_over_sobreaviso,
+                    COALESCE(prev.carry_over_sobreaviso_min, 0) AS prev_carry_over_sobreaviso_min,
+                    COALESCE(prev.carry_over_he, 0) AS prev_carry_over_he,
+                    COALESCE(prev.carry_over_he_min, 0) AS prev_carry_over_he_min,
                     COALESCE(l.lancado, 0) AS lancado,
                     l.data_lancamento,
                     l.data_prevista_pagamento,
@@ -33,16 +43,18 @@ class PlantaoRepository extends BaseRepository
                 FROM ponto_colaboradores c
                 LEFT JOIN ponto_controle_lancamentos l
                     ON l.colaborador_id = c.id AND l.competencia = ?
+                LEFT JOIN ponto_controle_lancamentos prev
+                    ON prev.colaborador_id = c.id AND prev.competencia = ? AND COALESCE(prev.oculto, 0) = 0
                 LEFT JOIN (
                     SELECT colaborador_id, COALESCE(SUM(he_min), 0) AS he_calculada_min
                     FROM ponto_registros
                     WHERE data BETWEEN ? AND ?
                     GROUP BY colaborador_id
                 ) he ON he.colaborador_id = c.id
-                WHERE 1=1";
+                WHERE COALESCE(l.oculto, 0) = 0";
 
-        $types = 'sss';
-        $params = [$competencia, $dataInicio, $dataFim];
+        $types = 'ssss';
+        $params = [$competencia, $previousCompetencia, $dataInicio, $dataFim];
 
         if (!empty($filters['cc'])) {
             $sql .= " AND COALESCE(NULLIF(TRIM(l.cc), ''), c.cc) = ?";
@@ -112,10 +124,26 @@ class PlantaoRepository extends BaseRepository
     public function listPlantaoEspecialColaboradoresInRange(string $dataInicio, string $dataFim): array
     {
         $stmt = $this->safePrepare(
-            "SELECT colaborador_id, data
+            "SELECT colaborador_id, data, horario_inicio, horario_fim
              FROM plantao_especial
              WHERE colaborador_id IS NOT NULL
                AND data BETWEEN ? AND ?"
+        );
+        $stmt->bind_param('ss', $dataInicio, $dataFim);
+        $stmt->execute();
+        $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $stmt->close();
+
+        return $rows;
+    }
+
+    public function listHePorDiaInRange(string $dataInicio, string $dataFim): array
+    {
+        $stmt = $this->safePrepare(
+            "SELECT colaborador_id, data, he_min
+             FROM ponto_registros
+             WHERE data BETWEEN ? AND ?
+               AND he_min > 0"
         );
         $stmt->bind_param('ss', $dataInicio, $dataFim);
         $stmt->execute();
@@ -133,21 +161,31 @@ class PlantaoRepository extends BaseRepository
                 competencia,
                 cc,
                 total_horas_manual_min,
-                total_sobreaviso_manual,
+                total_sobreaviso_manual_min,
+                carry_over_sobreaviso,
+                carry_over_sobreaviso_min,
+                carry_over_he,
+                carry_over_he_min,
                 lancado,
                 data_lancamento,
                 data_prevista_pagamento,
                 observacao,
+                oculto,
                 updated_by
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
              ON DUPLICATE KEY UPDATE
                 cc = VALUES(cc),
                 total_horas_manual_min = VALUES(total_horas_manual_min),
-                total_sobreaviso_manual = VALUES(total_sobreaviso_manual),
+                total_sobreaviso_manual_min = VALUES(total_sobreaviso_manual_min),
+                carry_over_sobreaviso = VALUES(carry_over_sobreaviso),
+                carry_over_sobreaviso_min = VALUES(carry_over_sobreaviso_min),
+                carry_over_he = VALUES(carry_over_he),
+                carry_over_he_min = VALUES(carry_over_he_min),
                 lancado = VALUES(lancado),
                 data_lancamento = VALUES(data_lancamento),
                 data_prevista_pagamento = VALUES(data_prevista_pagamento),
                 observacao = VALUES(observacao),
+                oculto = 0,
                 updated_by = VALUES(updated_by)"
         );
 
@@ -155,7 +193,11 @@ class PlantaoRepository extends BaseRepository
         $competencia = (string) $data['competencia'];
         $cc = $data['cc'] ?? null;
         $totalHorasManualMin = $data['total_horas_manual_min'] ?? null;
-        $totalSobreavisoManual = $data['total_sobreaviso_manual'] ?? null;
+        $totalSobreavisoManualMin = $data['total_sobreaviso_manual_min'] ?? null;
+        $carryOverSobreaviso = (int) ($data['carry_over_sobreaviso'] ?? 0);
+        $carryOverSobreavisoMin = (int) ($data['carry_over_sobreaviso_min'] ?? 0);
+        $carryOverHe = (int) ($data['carry_over_he'] ?? 0);
+        $carryOverHeMin = (int) ($data['carry_over_he_min'] ?? 0);
         $lancado = (int) ($data['lancado'] ?? 0);
         $dataLancamento = $data['data_lancamento'] ?? null;
         $dataPrevistaPagamento = $data['data_prevista_pagamento'] ?? null;
@@ -163,18 +205,58 @@ class PlantaoRepository extends BaseRepository
         $updatedBy = $data['updated_by'] ?? null;
 
         $stmt->bind_param(
-            'issidissss',
+            'issiiiiiiissss',
             $colaboradorId,
             $competencia,
             $cc,
             $totalHorasManualMin,
-            $totalSobreavisoManual,
+            $totalSobreavisoManualMin,
+            $carryOverSobreaviso,
+            $carryOverSobreavisoMin,
+            $carryOverHe,
+            $carryOverHeMin,
             $lancado,
             $dataLancamento,
             $dataPrevistaPagamento,
             $observacao,
             $updatedBy
         );
+        $ok = $stmt->execute();
+        $stmt->close();
+
+        return $ok;
+    }
+
+    public function hideControleCompetencia(int $colaboradorId, string $competencia, ?string $username = null): bool
+    {
+        $stmt = $this->safePrepare(
+            "INSERT INTO ponto_controle_lancamentos (
+                colaborador_id,
+                competencia,
+                lancado,
+                carry_over_sobreaviso,
+                carry_over_sobreaviso_min,
+                carry_over_he,
+                carry_over_he_min,
+                oculto,
+                updated_by
+             ) VALUES (?, ?, 0, 0, 0, 0, 0, 1, ?)
+             ON DUPLICATE KEY UPDATE
+                oculto = 1,
+                lancado = 0,
+                total_horas_manual_min = NULL,
+                total_sobreaviso_manual = NULL,
+                total_sobreaviso_manual_min = NULL,
+                carry_over_sobreaviso = 0,
+                carry_over_sobreaviso_min = 0,
+                carry_over_he = 0,
+                carry_over_he_min = 0,
+                data_lancamento = NULL,
+                data_prevista_pagamento = NULL,
+                observacao = NULL,
+                updated_by = VALUES(updated_by)"
+        );
+        $stmt->bind_param('iss', $colaboradorId, $competencia, $username);
         $ok = $stmt->execute();
         $stmt->close();
 

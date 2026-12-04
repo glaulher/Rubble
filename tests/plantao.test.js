@@ -40,12 +40,23 @@ describe('Plantão & Controle de H.E. / Sobreaviso (#/plantao)', () => {
 
     // Aba 1: Controle H.E. & Sobreaviso
     expect(view).toContain('id="plantaoCompetencia"');
+    expect(view).toContain('id="plantaoTipoCiclo"');
+    expect(view).toContain('id="plantaoDataInicio"');
+    expect(view).toContain('id="plantaoDataFim"');
     expect(view).toContain('id="plantaoCycleBadge"');
     expect(view).toContain('id="plantaoFilterCc"');
     expect(view).toContain('id="plantaoFilterStatus"');
     expect(view).toContain('id="plantaoSearch"');
     expect(view).toContain('id="tbodyControleHe"');
     expect(view).toContain('id="btnExportControleCsv"');
+
+    // Modais Carry-Over
+    expect(view).toContain('id="ctrlCarryOverSobreavisoCheck"');
+    expect(view).toContain('id="ctrlCarryOverSobreavisoBox"');
+    expect(view).toContain('id="ctrlCarryOverSobreavisoHoras"');
+    expect(view).toContain('id="ctrlCarryOverHeCheck"');
+    expect(view).toContain('id="ctrlCarryOverHeBox"');
+    expect(view).toContain('id="ctrlCarryOverHeHoras"');
 
     // Aba 2: Escala Clima, Plantão Especial, Escala Chiller
     expect(view).toContain('id="tbodyEscalaClima"');
@@ -249,6 +260,127 @@ describe('Plantão & Controle de H.E. / Sobreaviso (#/plantao)', () => {
       expect(badge.textContent).not.toContain('Carregando');
       expect(tbodyControle.textContent).not.toContain('Carregando');
       expect(tbodyControle.textContent).toContain('Erro interno simulado');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('plantao-ui.js supports carry-over checkbox suggestion, selectable cycle, and admin-only delete via #modalDeleteConfirm', async () => {
+    const viewHtml = fs.readFileSync(viewHtmlPath, 'utf-8');
+    const modalHtml = `
+      <div id="modalDeleteConfirm" class="hidden">
+        <span id="deleteConfirmTitle"></span>
+        <span id="deleteConfirmMessage"></span>
+        <span id="deleteConfirmItem"></span>
+        <button id="deleteConfirmOk" type="button">Excluir</button>
+        <button id="deleteConfirmCancel" type="button">Cancelar</button>
+      </div>
+    `;
+    document.body.innerHTML = viewHtml + modalHtml;
+
+    sessionStorage.setItem('rubble_token', 'test-jwt-token');
+    sessionStorage.setItem('rubble_user', JSON.stringify({ id: 1, nome: 'Coordenador', role: 'coordenador' }));
+
+    const fetchCalls = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (url, options = {}) => {
+      fetchCalls.push({ url: String(url), method: options.method || 'GET', body: options.body });
+      if (String(url).includes('action=controle') && (!options.method || options.method === 'GET')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            success: true,
+            competencia: '2026-12',
+            tipo_ciclo: '16_15',
+            periodo: { inicio: '2026-11-16', fim: '2026-12-15' },
+            kpis: {
+              total_colaboradores: 1,
+              pendentes: 1,
+              lancados: 0,
+              he_total: '04:00',
+              sobreaviso_total_min: 2400,
+              sobreaviso_total_fmt: '40:00',
+            },
+            centros_de_custo: ['3010'],
+            dados: [
+              {
+                colaborador_id: 9,
+                matricula: '109',
+                nome: 'Carlos Eduardo',
+                cc: '3010',
+                funcao: 'Técnico',
+                he_calculada_min: 240,
+                he_calculada_fmt: '04:00',
+                total_horas_efetivo_fmt: '04:00',
+                sobreaviso_calculado_min: 2400,
+                sobreaviso_calculado_fmt: '40:00',
+                sobreaviso_efetivo_min: 2400,
+                sobreaviso_efetivo_fmt: '40:00',
+                lancado: false,
+              },
+            ],
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ success: true, clima: [], especial: [], chiller: [], colaboradores: [], equipes: [], centros_de_custo: [] }),
+      };
+    };
+
+    try {
+      const mod = await import(plantaoUiJsPath + '?t=' + (Date.now() + 2));
+      await mod.initPlantao();
+
+      // Coordenador não vê botões de excluir
+      expect(document.querySelector('[data-action="delete-controle"]')).toBeNull();
+
+      // Admin vê o botão padrão de excluir
+      sessionStorage.setItem('rubble_user', JSON.stringify({ id: 1, nome: 'Admin', role: 'admin' }));
+      await mod.initPlantao();
+
+      const delBtn = document.querySelector('button[data-action="delete-controle"][data-colab-id="9"]');
+      expect(delBtn).not.toBeNull();
+      expect(delBtn.innerHTML).toContain('<svg');
+
+      // Alterar ciclo para personalizado dispara filtro com datas
+      const tipoCiclo = document.getElementById('plantaoTipoCiclo');
+      tipoCiclo.value = 'custom';
+      tipoCiclo.dispatchEvent(new Event('change'));
+      document.getElementById('plantaoDataInicio').value = '2026-12-01';
+      document.getElementById('plantaoDataFim').value = '2026-12-10';
+      document.getElementById('plantaoDataFim').dispatchEvent(new Event('change'));
+      await new Promise((r) => setTimeout(r, 10));
+      expect(fetchCalls.some((c) => c.url.includes('tipo_ciclo=custom') && c.url.includes('data_inicio=2026-12-01'))).toBe(true);
+
+      // Abrir modal editar, ajustar 20:00 de sobreaviso manual e marcar carry-over -> sugere 20:00 (40:00 - 20:00)
+      const editBtn = document.querySelector('button[data-action="edit-controle"][data-colab-id="9"]');
+      expect(editBtn).not.toBeNull();
+      editBtn.click();
+
+      const manualInput = document.getElementById('ctrlSobreavisoManual');
+      manualInput.value = '20:00';
+      manualInput.dispatchEvent(new Event('input'));
+
+      const carryCheck = document.getElementById('ctrlCarryOverSobreavisoCheck');
+      carryCheck.checked = true;
+      carryCheck.dispatchEvent(new Event('change'));
+
+      expect(document.getElementById('ctrlCarryOverSobreavisoBox').classList.contains('hidden')).toBe(false);
+      expect(document.getElementById('ctrlCarryOverSobreavisoHoras').value).toBe('20:00');
+
+      // Testar delete via modal #modalDeleteConfirm (rebuscar elemento após re-render)
+      const freshDelBtn = document.querySelector('button[data-action="delete-controle"][data-colab-id="9"]');
+      expect(freshDelBtn).not.toBeNull();
+      freshDelBtn.click();
+      await new Promise((r) => setTimeout(r, 10));
+      const modalDel = document.getElementById('modalDeleteConfirm');
+      expect(modalDel.classList.contains('hidden')).toBe(false);
+      document.getElementById('deleteConfirmOk').click();
+      await new Promise((r) => setTimeout(r, 20));
+      expect(fetchCalls.some((c) => c.method === 'DELETE' && c.url.includes('action=controle') && c.url.includes('colaborador_id=9'))).toBe(true);
     } finally {
       globalThis.fetch = originalFetch;
     }

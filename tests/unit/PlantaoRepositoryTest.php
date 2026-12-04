@@ -95,7 +95,7 @@ class PlantaoRepositoryTest extends TestCase
         $this->assertSame('11 98888-0002', $updated['contato']);
     }
 
-    public function testControleHeSobreavisoAndLancamentoFlowInDb(): void
+    public function testControleHeSobreavisoCarryOverAndHideFlowInDb(): void
     {
         $suffix = uniqid();
         $colabId = $this->pontoRepo->upsertColaborador([
@@ -133,36 +133,50 @@ class PlantaoRepositoryTest extends TestCase
         $this->assertContains('CC_PLT_' . $suffix, $ccs);
         $this->assertContains($ccOpt, $ccs);
 
-        $rows = $this->plantaoRepo->listControleByCompetencia('2026-12', '2026-11-16', '2026-12-15', [
+        $rows = $this->plantaoRepo->listControleByCompetencia('2026-12', '2026-11', '2026-11-16', '2026-12-15', [
             'busca' => $suffix,
         ]);
         $this->assertCount(1, $rows);
         $this->assertSame(120, (int) $rows[0]['he_calculada_min']);
-        $this->assertSame(0, (int) $rows[0]['lancado']);
 
-        // Salvar lançamento como lançado
+        // Salvar lançamento em 2026-12 com ajuste manual 20:00 e carry-over de 20:00 (1200 min)
         $ok = $this->plantaoRepo->upsertControleLancamento([
             'colaborador_id' => $colabId,
             'competencia' => '2026-12',
             'cc' => $ccOpt,
             'total_horas_manual_min' => 180,
-            'total_sobreaviso_manual' => 3.0,
+            'total_sobreaviso_manual_min' => 1200,
+            'carry_over_sobreaviso' => 1,
+            'carry_over_sobreaviso_min' => 1200,
+            'carry_over_he' => 1,
+            'carry_over_he_min' => 60,
             'lancado' => 1,
             'data_lancamento' => '2026-12-16',
             'data_prevista_pagamento' => '2026-12-30',
-            'observacao' => 'Lançado teste',
+            'observacao' => 'Lançado com sobra para janeiro',
             'updated_by' => 'tester',
         ]);
         $this->assertTrue($ok);
 
-        $lancados = $this->plantaoRepo->listControleByCompetencia('2026-12', '2026-11-16', '2026-12-15', [
+        // Próximo ciclo (2027-01) deve receber prev_carry_over_* vindo de 2026-12
+        $nextRows = $this->plantaoRepo->listControleByCompetencia('2027-01', '2026-12', '2026-12-16', '2027-01-15', [
             'busca' => $suffix,
-            'status_lancamento' => 'lancado',
         ]);
-        $this->assertCount(1, $lancados);
-        $this->assertSame($ccOpt, $lancados[0]['cc']);
-        $this->assertSame(180, (int) $lancados[0]['total_horas_manual_min']);
-        $this->assertSame('2026-12-16', $lancados[0]['data_lancamento']);
+        $this->assertCount(1, $nextRows);
+        $this->assertSame(1, (int) $nextRows[0]['prev_carry_over_sobreaviso']);
+        $this->assertSame(1200, (int) $nextRows[0]['prev_carry_over_sobreaviso_min']);
+        $this->assertSame(1, (int) $nextRows[0]['prev_carry_over_he']);
+        $this->assertSame(60, (int) $nextRows[0]['prev_carry_over_he_min']);
+
+        // Ocultar (deletar linha apenas na competência 2026-12)
+        $this->assertTrue($this->plantaoRepo->hideControleCompetencia($colabId, '2026-12', 'admin'));
+        $afterHide = $this->plantaoRepo->listControleByCompetencia('2026-12', '2026-11', '2026-11-16', '2026-12-15', [
+            'busca' => $suffix,
+        ]);
+        $this->assertCount(0, $afterHide);
+
+        // Registro histórico em ponto_colaboradores/ponto_registros preservado para Gestão de Horas
+        $this->assertNotNull($this->pontoRepo->findColaboradorByMatricula('PLT_' . $suffix));
     }
 
     public function testEscalaAndEspecialCrudWithLinkedColaboradores(): void

@@ -681,10 +681,12 @@ $router->addRoute('plantao', 'GET', function () {
     } else {
         \App\Api\Helpers\Response::error('Ação não encontrada', 404);
     }
-})->addRoute('plantao', 'DELETE', function () {
+})->addRoute('plantao', 'DELETE', function () use ($auth) {
     $action = $_GET['action'] ?? '';
     $controller = new \App\Api\Controllers\PlantaoController();
-    if ($action === 'escala') {
+    if ($action === 'controle') {
+        $controller->deleteControle(null, $auth->getUser());
+    } elseif ($action === 'escala') {
         $controller->deleteEscala();
     } elseif ($action === 'especial') {
         $controller->deleteEspecial();

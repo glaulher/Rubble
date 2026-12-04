@@ -1,17 +1,45 @@
-import { apiFetch, applyRoleVisibility } from '/public/js/core/auth.js';
+import { apiFetch, applyRoleVisibility, getUser } from '/public/js/core/auth.js';
 import { escapeHtml } from '/public/js/core/utils.js';
 import { showToast, confirmDelete } from '/public/js/core/dom.js';
+import { iconButtonHtml } from '/public/js/components/button.js';
 import { debounce } from '/public/js/components/infinite-scroll.js';
 
 const PLANTAO_API_BASE = '/app/api/index.php';
 
 let plantaoState = {
   competencia: '',
+  tipoCiclo: '16_15',
   activeTab: 'controle',
   controleRows: [],
   escalasData: { clima: [], especial: [], chiller: [] },
   options: { colaboradores: [], equipes: [], centros_de_custo: [] },
 };
+
+function isAdminUser() {
+  const user = getUser();
+  return Boolean(user && user.role === 'admin');
+}
+
+function parseHhmmToMinutes(str) {
+  const m = String(str ?? '').trim().match(/^(\d{1,4}):([0-5]\d)$/);
+  if (!m) return null;
+  return (parseInt(m[1], 10) * 60) + parseInt(m[2], 10);
+}
+
+function formatMinutesToHhmm(totalMin) {
+  const safe = Math.max(0, Math.round(Number(totalMin) || 0));
+  const h = String(Math.floor(safe / 60)).padStart(2, '0');
+  const m = String(safe % 60).padStart(2, '0');
+  return `${h}:${m}`;
+}
+
+function buildRowActionsHtml(editAttrs, deleteAttrs) {
+  const editHtml = iconButtonHtml('edit', 'Editar', editAttrs);
+  const delHtml = isAdminUser()
+    ? iconButtonHtml('delete', 'Excluir', { ...deleteAttrs, 'data-role': 'admin' }, 'right')
+    : '';
+  return `<div class="flex items-center justify-end gap-1.5">${editHtml}${delHtml}</div>`;
+}
 
 function buildPlantaoUrl(paramsObj) {
   const params = paramsObj instanceof URLSearchParams
@@ -137,6 +165,8 @@ export function buildControleCsvContent(competencia, rows = []) {
     'H.E. Efetiva',
     'Sobreaviso Calculado',
     'Sobreaviso Efetivo',
+    'Sobreaviso Próx. Ciclo',
+    'H.E. Próx. Ciclo',
     'Status Lançamento',
     'Data Lançamento',
     'Data Prev. Pagamento',
@@ -151,8 +181,10 @@ export function buildControleCsvContent(competencia, rows = []) {
       r.cc ?? '',
       r.he_calculada_fmt ?? '00:00',
       r.total_horas_efetivo_fmt ?? '00:00',
-      r.sobreaviso_calculado ?? 0,
-      r.sobreaviso_efetivo ?? 0,
+      r.sobreaviso_calculado_fmt ?? '00:00',
+      r.sobreaviso_efetivo_fmt ?? '00:00',
+      r.carry_over_sobreaviso ? (r.carry_over_sobreaviso_fmt ?? '00:00') : '00:00',
+      r.carry_over_he ? (r.carry_over_he_fmt ?? '00:00') : '00:00',
       r.lancado ? 'Lançado' : 'Pendente',
       r.data_lancamento ? formatDateBr(r.data_lancamento) : '',
       r.data_prevista_pagamento ? formatDateBr(r.data_prevista_pagamento) : '',
@@ -185,6 +217,7 @@ export async function initPlantao() {
 
   plantaoState = {
     competencia: getDefaultCompetencia(),
+    tipoCiclo: '16_15',
     activeTab: 'controle',
     controleRows: [],
     escalasData: { clima: [], especial: [], chiller: [] },
@@ -290,18 +323,37 @@ function populateSelectOptions() {
 
 export async function loadControle() {
   const compInput = document.getElementById('plantaoCompetencia');
+  const tipoCicloSelect = document.getElementById('plantaoTipoCiclo');
+  const customIniInput = document.getElementById('plantaoDataInicio');
+  const customFimInput = document.getElementById('plantaoDataFim');
   const searchInput = document.getElementById('plantaoSearch');
   const ccSelect = document.getElementById('plantaoFilterCc');
   const statusSelect = document.getElementById('plantaoFilterStatus');
 
   const competencia = compInput?.value || plantaoState.competencia || getDefaultCompetencia();
+  const tipoCiclo = tipoCicloSelect?.value || plantaoState.tipoCiclo || '16_15';
   plantaoState.competencia = competencia;
+  plantaoState.tipoCiclo = tipoCiclo;
+
+  const customWrap = document.getElementById('plantaoCustomDatesWrap');
+  if (customWrap) {
+    customWrap.classList.toggle('hidden', tipoCiclo !== 'custom');
+  }
+
+  if (tipoCiclo === 'custom' && (!customIniInput?.value || !customFimInput?.value)) {
+    return;
+  }
 
   const params = new URLSearchParams({
     route: 'plantao',
     action: 'controle',
     competencia,
+    tipo_ciclo: tipoCiclo,
   });
+  if (tipoCiclo === 'custom') {
+    params.set('data_inicio', customIniInput.value);
+    params.set('data_fim', customFimInput.value);
+  }
   if (searchInput?.value?.trim()) params.set('busca', searchInput.value.trim());
   if (ccSelect?.value) params.set('cc', ccSelect.value);
   if (statusSelect?.value) params.set('status_lancamento', statusSelect.value);
@@ -312,6 +364,13 @@ export async function loadControle() {
     if (Array.isArray(data.centros_de_custo)) {
       plantaoState.options.centros_de_custo = data.centros_de_custo;
       populateSelectOptions();
+    }
+
+    if (data.periodo?.inicio && customIniInput && tipoCiclo !== 'custom') {
+      customIniInput.value = data.periodo.inicio;
+    }
+    if (data.periodo?.fim && customFimInput && tipoCiclo !== 'custom') {
+      customFimInput.value = data.periodo.fim;
     }
 
     renderControleKpis(data.kpis || {}, data.periodo || {});
@@ -337,7 +396,7 @@ function renderControleKpis(kpis, periodo) {
   setTxt('kpiPendentes', kpis.pendentes ?? 0);
   setTxt('kpiLancados', kpis.lancados ?? 0);
   setTxt('kpiTotalHe', kpis.he_total ?? '00:00');
-  setTxt('kpiTotalSobreaviso', `${kpis.sobreaviso_total ?? 0} dia(s)`);
+  setTxt('kpiTotalSobreaviso', kpis.sobreaviso_total_fmt ?? '00:00');
   setTxt(
     'plantaoSummaryBadge',
     `${kpis.pendentes ?? 0} pendente(s) — ${kpis.lancados ?? 0} lançado(s)`
@@ -361,11 +420,21 @@ function renderControleTable(rows) {
 
   tbody.innerHTML = rows.map((r) => {
     const hasManualHe = r.total_horas_manual_min !== null && r.total_horas_manual_min !== undefined;
-    const hasManualSb = r.total_sobreaviso_manual !== null && r.total_sobreaviso_manual !== undefined;
-    const statusBadge = r.lancado
-      ? '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">Lançado</span>'
-      : '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">Pendente</span>';
-    const toggleLabel = r.lancado ? 'Desmarcar' : 'Lançar';
+    const hasManualSb = r.total_sobreaviso_manual_min !== null && r.total_sobreaviso_manual_min !== undefined;
+    const statusBadgeClass = r.lancado
+      ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+      : 'bg-amber-100 text-amber-800 hover:bg-amber-200';
+    const statusLabel = r.lancado ? 'Lançado' : 'Pendente';
+
+    const heNotes = [];
+    if ((r.he_anterior_min || 0) > 0) heNotes.push(`+${escapeHtml(r.he_anterior_fmt)} ant.`);
+    if (hasManualHe) heNotes.push(`Auto: ${escapeHtml(r.he_calculada_fmt)}`);
+    if (r.carry_over_he && (r.carry_over_he_min || 0) > 0) heNotes.push(`Próx: ${escapeHtml(r.carry_over_he_fmt)}`);
+
+    const sbNotes = [];
+    if ((r.sobreaviso_anterior_min || 0) > 0) sbNotes.push(`+${escapeHtml(r.sobreaviso_anterior_fmt)} ant.`);
+    if (hasManualSb) sbNotes.push(`Auto: ${escapeHtml(r.sobreaviso_calculado_fmt)}`);
+    if (r.carry_over_sobreaviso && (r.carry_over_sobreaviso_min || 0) > 0) sbNotes.push(`Próx: ${escapeHtml(r.carry_over_sobreaviso_fmt)}`);
 
     return `
       <tr class="plantao-tr-row hover:bg-slate-50 transition">
@@ -378,27 +447,28 @@ function renderControleTable(rows) {
         </td>
         <td class="px-3 py-3 text-right font-mono">
           <div class="font-semibold text-slate-900">${escapeHtml(r.total_horas_efetivo_fmt || '00:00')}</div>
-          ${hasManualHe ? `<div class="text-[11px] text-indigo-600">Calc: ${escapeHtml(r.he_calculada_fmt)}</div>` : ''}
+          ${heNotes.length ? `<div class="text-[11px] text-indigo-600">${heNotes.join(' • ')}</div>` : ''}
+        </td>
+        <td class="px-3 py-3 text-right font-mono">
+          <div class="font-semibold text-slate-900">${escapeHtml(r.sobreaviso_efetivo_fmt || '00:00')}</div>
+          ${sbNotes.length ? `<div class="text-[11px] text-indigo-600">${sbNotes.join(' • ')}</div>` : ''}
         </td>
         <td class="px-3 py-3 text-center">
-          <div class="font-semibold text-slate-900">${escapeHtml(r.sobreaviso_efetivo ?? 0)} dia(s)</div>
-          ${hasManualSb ? `<div class="text-[11px] text-indigo-600">Calc: ${escapeHtml(r.sobreaviso_calculado ?? 0)}</div>` : ''}
+          <button type="button" data-action="toggle-lancado" data-colab-id="${escapeHtml(r.colaborador_id)}"
+            data-role="admin coordenador gerente administrativo"
+            title="Clique para alternar Pendente / Lançado"
+            class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold transition cursor-pointer ${statusBadgeClass}">
+            ${statusLabel}
+          </button>
         </td>
-        <td class="px-3 py-3 text-center">${statusBadge}</td>
         <td class="px-3 py-3 text-xs text-slate-700">${r.data_lancamento ? escapeHtml(formatDateBr(r.data_lancamento)) : '<span class="text-slate-400">-</span>'}</td>
         <td class="px-3 py-3 text-xs text-slate-700">${r.data_prevista_pagamento ? escapeHtml(formatDateBr(r.data_prevista_pagamento)) : '<span class="text-slate-400">-</span>'}</td>
         <td class="px-3 py-3 text-xs text-slate-600 max-w-[200px] truncate" title="${escapeHtml(r.observacao || '')}">${r.observacao ? escapeHtml(r.observacao) : '<span class="text-slate-400">-</span>'}</td>
-        <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
-          <button type="button" data-action="toggle-lancado" data-colab-id="${escapeHtml(r.colaborador_id)}"
-            data-role="admin coordenador gerente administrativo"
-            class="px-2.5 py-1 text-xs font-semibold rounded border ${r.lancado ? 'border-slate-300 text-slate-600 hover:bg-slate-100' : 'border-emerald-300 text-emerald-700 hover:bg-emerald-50'}">
-            ${toggleLabel}
-          </button>
-          <button type="button" data-action="edit-controle" data-colab-id="${escapeHtml(r.colaborador_id)}"
-            data-role="admin coordenador gerente administrativo"
-            class="px-2.5 py-1 text-xs font-semibold rounded bg-indigo-50 text-indigo-700 hover:bg-indigo-100">
-            Editar
-          </button>
+        <td class="px-4 py-3 text-right whitespace-nowrap">
+          ${buildRowActionsHtml(
+            { 'data-action': 'edit-controle', 'data-colab-id': r.colaborador_id, 'data-role': 'admin coordenador gerente administrativo' },
+            { 'data-action': 'delete-controle', 'data-colab-id': r.colaborador_id, 'data-colab-nome': r.nome }
+          )}
         </td>
       </tr>
     `;
@@ -451,17 +521,11 @@ function renderEscalasSection(tbodyId, rows, emptyMessage) {
       <td class="px-4 py-3 text-slate-700 whitespace-nowrap">${escapeHtml(formatDateBr(r.data_inicio))} a ${escapeHtml(formatDateBr(r.data_fim))}</td>
       <td class="px-4 py-3 font-semibold text-slate-900">${escapeHtml(r.colaboradores_texto)}</td>
       <td class="px-4 py-3 text-slate-700">${escapeHtml(r.contato_equipe || '-')}</td>
-      <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
-        <button type="button" data-action="edit-escala" data-id="${escapeHtml(r.id)}" data-tipo="${escapeHtml(r.tipo)}"
-          data-role="admin coordenador gerente administrativo"
-          class="px-2.5 py-1 text-xs font-semibold rounded bg-indigo-50 text-indigo-700 hover:bg-indigo-100">
-          Editar
-        </button>
-        <button type="button" data-action="delete-escala" data-id="${escapeHtml(r.id)}"
-          data-role="admin coordenador gerente administrativo"
-          class="px-2.5 py-1 text-xs font-semibold rounded bg-red-50 text-red-700 hover:bg-red-100">
-          Excluir
-        </button>
+      <td class="px-4 py-3 text-right whitespace-nowrap">
+        ${buildRowActionsHtml(
+          { 'data-action': 'edit-escala', 'data-id': r.id, 'data-tipo': r.tipo, 'data-role': 'admin coordenador gerente administrativo' },
+          { 'data-action': 'delete-escala', 'data-id': r.id, 'data-label': r.colaboradores_texto || 'escala' }
+        )}
       </td>
     </tr>
   `).join('');
@@ -484,22 +548,25 @@ function renderPlantaoEspecialSection(rows) {
       <td class="px-4 py-3 text-slate-700 whitespace-nowrap">${escapeHtml(formatTimeH(r.horario_inicio))} - ${escapeHtml(formatTimeH(r.horario_fim))}</td>
       <td class="px-4 py-3 font-semibold text-slate-900">${escapeHtml(r.colaborador_nome)}</td>
       <td class="px-4 py-3 text-xs text-slate-600">${escapeHtml(r.observacao || '-')}</td>
-      <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
-        <button type="button" data-action="edit-especial" data-id="${escapeHtml(r.id)}"
-          data-role="admin coordenador gerente administrativo"
-          class="px-2.5 py-1 text-xs font-semibold rounded bg-indigo-50 text-indigo-700 hover:bg-indigo-100">
-          Editar
-        </button>
-        <button type="button" data-action="delete-especial" data-id="${escapeHtml(r.id)}"
-          data-role="admin coordenador gerente administrativo"
-          class="px-2.5 py-1 text-xs font-semibold rounded bg-red-50 text-red-700 hover:bg-red-100">
-          Excluir
-        </button>
+      <td class="px-4 py-3 text-right whitespace-nowrap">
+        ${buildRowActionsHtml(
+          { 'data-action': 'edit-especial', 'data-id': r.id, 'data-role': 'admin coordenador gerente administrativo' },
+          { 'data-action': 'delete-especial', 'data-id': r.id, 'data-label': r.colaborador_nome || 'plantão especial' }
+        )}
       </td>
     </tr>
   `).join('');
 
   applyRoleVisibility();
+}
+
+function suggestCarryOverDifference(autoMin, manualValue, carryInputEl) {
+  if (!carryInputEl) return;
+  const trimmed = String(manualValue ?? '').trim();
+  const manualMin = trimmed === '' ? autoMin : parseHhmmToMinutes(trimmed);
+  if (manualMin === null) return;
+  const diff = Math.max(0, (Number(autoMin) || 0) - manualMin);
+  carryInputEl.value = formatMinutesToHhmm(diff);
 }
 
 function openModalControle(colabId) {
@@ -509,14 +576,26 @@ function openModalControle(colabId) {
   document.getElementById('ctrlColaboradorId').value = String(row.colaborador_id);
   document.getElementById('ctrlColabNome').textContent = `${row.nome} (${row.matricula || 'Sem matrícula'})`;
   document.getElementById('ctrlAutoRef').textContent =
-    `Automático no ciclo: H.E. = ${row.he_calculada_fmt || '00:00'} | Sobreaviso = ${row.sobreaviso_calculado ?? 0} dia(s)`;
+    `Automático: H.E. = ${row.he_calculada_fmt || '00:00'} | Sobreaviso = ${row.sobreaviso_calculado_fmt || '00:00'}`;
   document.getElementById('ctrlCcInput').value = row.cc || '';
   document.getElementById('ctrlLancado').value = row.lancado ? '1' : '0';
   document.getElementById('ctrlHorasManual').value = row.total_horas_manual_fmt || '';
-  document.getElementById('ctrlSobreavisoManual').value =
-    row.total_sobreaviso_manual !== null && row.total_sobreaviso_manual !== undefined
-      ? String(row.total_sobreaviso_manual)
-      : '';
+  document.getElementById('ctrlSobreavisoManual').value = row.total_sobreaviso_manual_fmt || '';
+
+  const carrySbCheck = document.getElementById('ctrlCarryOverSobreavisoCheck');
+  const carrySbBox = document.getElementById('ctrlCarryOverSobreavisoBox');
+  const carrySbHoras = document.getElementById('ctrlCarryOverSobreavisoHoras');
+  carrySbCheck.checked = Boolean(row.carry_over_sobreaviso);
+  carrySbBox.classList.toggle('hidden', !carrySbCheck.checked);
+  carrySbHoras.value = row.carry_over_sobreaviso ? (row.carry_over_sobreaviso_fmt || '00:00') : '';
+
+  const carryHeCheck = document.getElementById('ctrlCarryOverHeCheck');
+  const carryHeBox = document.getElementById('ctrlCarryOverHeBox');
+  const carryHeHoras = document.getElementById('ctrlCarryOverHeHoras');
+  carryHeCheck.checked = Boolean(row.carry_over_he);
+  carryHeBox.classList.toggle('hidden', !carryHeCheck.checked);
+  carryHeHoras.value = row.carry_over_he ? (row.carry_over_he_fmt || '00:00') : '';
+
   document.getElementById('ctrlDataLancamento').value = row.data_lancamento || '';
   document.getElementById('ctrlDataPagamento').value = row.data_prevista_pagamento || '';
   document.getElementById('ctrlObservacao').value = row.observacao || '';
@@ -584,7 +663,11 @@ async function handleQuickToggleLancado(colabId) {
     competencia: plantaoState.competencia,
     cc: row.cc || '',
     total_horas_manual_min: row.total_horas_manual_min,
-    total_sobreaviso_manual: row.total_sobreaviso_manual,
+    total_sobreaviso_manual_min: row.total_sobreaviso_manual_min,
+    carry_over_sobreaviso: Boolean(row.carry_over_sobreaviso),
+    carry_over_sobreaviso_min: row.carry_over_sobreaviso_min ?? 0,
+    carry_over_he: Boolean(row.carry_over_he),
+    carry_over_he_min: row.carry_over_he_min ?? 0,
     lancado: nextLancado,
     data_lancamento: nextLancado ? (row.data_lancamento || getTodayIso()) : null,
     data_prevista_pagamento: row.data_prevista_pagamento || null,
@@ -611,9 +694,63 @@ function bindPlantaoEvents(root) {
   const reloadDebounced = debounce(() => loadControle(), 300);
 
   document.getElementById('plantaoCompetencia')?.addEventListener('change', () => loadControle());
+  document.getElementById('plantaoTipoCiclo')?.addEventListener('change', (e) => {
+    const isCustom = e.target.value === 'custom';
+    document.getElementById('plantaoCustomDatesWrap')?.classList.toggle('hidden', !isCustom);
+    loadControle();
+  });
+  document.getElementById('plantaoDataInicio')?.addEventListener('change', () => loadControle());
+  document.getElementById('plantaoDataFim')?.addEventListener('change', () => loadControle());
   document.getElementById('plantaoFilterCc')?.addEventListener('change', () => loadControle());
   document.getElementById('plantaoFilterStatus')?.addEventListener('change', () => loadControle());
   document.getElementById('plantaoSearch')?.addEventListener('input', reloadDebounced);
+
+  // Carry-over checkbox & cálculo automático de sobra
+  document.getElementById('ctrlCarryOverSobreavisoCheck')?.addEventListener('change', (e) => {
+    const checked = e.target.checked;
+    const box = document.getElementById('ctrlCarryOverSobreavisoBox');
+    const horasInput = document.getElementById('ctrlCarryOverSobreavisoHoras');
+    box?.classList.toggle('hidden', !checked);
+    if (checked && horasInput && !horasInput.value.trim()) {
+      const colabId = document.getElementById('ctrlColaboradorId')?.value;
+      const row = plantaoState.controleRows.find((r) => String(r.colaborador_id) === String(colabId));
+      const manualVal = document.getElementById('ctrlSobreavisoManual')?.value;
+      suggestCarryOverDifference(row?.sobreaviso_calculado_min ?? 0, manualVal, horasInput);
+    }
+  });
+
+  document.getElementById('ctrlSobreavisoManual')?.addEventListener('input', (e) => {
+    const check = document.getElementById('ctrlCarryOverSobreavisoCheck');
+    const horasInput = document.getElementById('ctrlCarryOverSobreavisoHoras');
+    if (check?.checked && horasInput) {
+      const colabId = document.getElementById('ctrlColaboradorId')?.value;
+      const row = plantaoState.controleRows.find((r) => String(r.colaborador_id) === String(colabId));
+      suggestCarryOverDifference(row?.sobreaviso_calculado_min ?? 0, e.target.value, horasInput);
+    }
+  });
+
+  document.getElementById('ctrlCarryOverHeCheck')?.addEventListener('change', (e) => {
+    const checked = e.target.checked;
+    const box = document.getElementById('ctrlCarryOverHeBox');
+    const horasInput = document.getElementById('ctrlCarryOverHeHoras');
+    box?.classList.toggle('hidden', !checked);
+    if (checked && horasInput && !horasInput.value.trim()) {
+      const colabId = document.getElementById('ctrlColaboradorId')?.value;
+      const row = plantaoState.controleRows.find((r) => String(r.colaborador_id) === String(colabId));
+      const manualVal = document.getElementById('ctrlHorasManual')?.value;
+      suggestCarryOverDifference(row?.he_calculada_min ?? 0, manualVal, horasInput);
+    }
+  });
+
+  document.getElementById('ctrlHorasManual')?.addEventListener('input', (e) => {
+    const check = document.getElementById('ctrlCarryOverHeCheck');
+    const horasInput = document.getElementById('ctrlCarryOverHeHoras');
+    if (check?.checked && horasInput) {
+      const colabId = document.getElementById('ctrlColaboradorId')?.value;
+      const row = plantaoState.controleRows.find((r) => String(r.colaborador_id) === String(colabId));
+      suggestCarryOverDifference(row?.he_calculada_min ?? 0, e.target.value, horasInput);
+    }
+  });
 
   document.getElementById('btnExportControleCsv')?.addEventListener('click', () => {
     const csv = buildControleCsvContent(plantaoState.competencia, plantaoState.controleRows);
@@ -717,10 +854,37 @@ function bindPlantaoEvents(root) {
       openModalControle(btn.dataset.colabId);
     } else if (action === 'toggle-lancado') {
       await handleQuickToggleLancado(btn.dataset.colabId);
+    } else if (action === 'delete-controle') {
+      if (!isAdminUser()) {
+        notify('Apenas administradores podem excluir registros.', 'error');
+        return;
+      }
+      const ok = await confirmDelete(
+        'Excluir linha do controle',
+        'Deseja remover deste ciclo o colaborador',
+        btn.dataset.colabNome || 'selecionado'
+      );
+      if (!ok) return;
+      try {
+        await fetchPlantaoJson({
+          route: 'plantao',
+          action: 'controle',
+          colaborador_id: btn.dataset.colabId,
+          competencia: plantaoState.competencia,
+        }, { method: 'DELETE' });
+        notify('Linha removida do ciclo.', 'success');
+        await loadControle();
+      } catch (err) {
+        notify(err.message || 'Erro ao remover linha.', 'error');
+      }
     } else if (action === 'edit-escala') {
       openModalEscala(btn.dataset.tipo || 'clima', btn.dataset.id);
     } else if (action === 'delete-escala') {
-      const ok = await confirmDelete('Excluir escala', 'Deseja realmente excluir esta', 'escala');
+      if (!isAdminUser()) {
+        notify('Apenas administradores podem excluir escalas.', 'error');
+        return;
+      }
+      const ok = await confirmDelete('Excluir escala', 'Deseja realmente excluir esta escala de', btn.dataset.label || 'plantão');
       if (!ok) return;
       try {
         await fetchPlantaoJson({ route: 'plantao', action: 'escala', id: btn.dataset.id }, { method: 'DELETE' });
@@ -732,7 +896,11 @@ function bindPlantaoEvents(root) {
     } else if (action === 'edit-especial') {
       openModalEspecial(btn.dataset.id);
     } else if (action === 'delete-especial') {
-      const ok = await confirmDelete('Excluir plantão especial', 'Deseja realmente excluir este', 'plantão especial');
+      if (!isAdminUser()) {
+        notify('Apenas administradores podem excluir plantões.', 'error');
+        return;
+      }
+      const ok = await confirmDelete('Excluir plantão especial', 'Deseja realmente excluir o plantão de', btn.dataset.label || 'plantonista');
       if (!ok) return;
       try {
         await fetchPlantaoJson({ route: 'plantao', action: 'especial', id: btn.dataset.id }, { method: 'DELETE' });
@@ -747,12 +915,23 @@ function bindPlantaoEvents(root) {
   // Submit Controle
   document.getElementById('formControleLancamento')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const carrySbChecked = Boolean(document.getElementById('ctrlCarryOverSobreavisoCheck')?.checked);
+    const carryHeChecked = Boolean(document.getElementById('ctrlCarryOverHeCheck')?.checked);
+
     const payload = {
       colaborador_id: Number(document.getElementById('ctrlColaboradorId').value),
       competencia: plantaoState.competencia,
       cc: document.getElementById('ctrlCcInput').value.trim(),
       total_horas_manual: document.getElementById('ctrlHorasManual').value.trim() || null,
       total_sobreaviso_manual: document.getElementById('ctrlSobreavisoManual').value.trim() || null,
+      carry_over_sobreaviso: carrySbChecked,
+      carry_over_sobreaviso_horas: carrySbChecked
+        ? (document.getElementById('ctrlCarryOverSobreavisoHoras').value.trim() || '00:00')
+        : null,
+      carry_over_he: carryHeChecked,
+      carry_over_he_horas: carryHeChecked
+        ? (document.getElementById('ctrlCarryOverHeHoras').value.trim() || '00:00')
+        : null,
       lancado: document.getElementById('ctrlLancado').value === '1',
       data_lancamento: document.getElementById('ctrlDataLancamento').value || null,
       data_prevista_pagamento: document.getElementById('ctrlDataPagamento').value || null,

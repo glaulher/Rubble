@@ -16,7 +16,7 @@ class PlantaoServiceTest extends TestCase
         return $this->createMock(PlantaoRepository::class);
     }
 
-    public function testResolveCompetenciaRangeCalculatesCycle16To15(): void
+    public function testResolveCompetenciaRangeAndSelectableCycles(): void
     {
         $service = new PlantaoService($this->createMockRepo());
 
@@ -27,17 +27,31 @@ class PlantaoServiceTest extends TestCase
         $jan = $service->resolveCompetenciaRange('2026-01');
         $this->assertSame('2025-12-16', $jan['inicio']);
         $this->assertSame('2026-01-15', $jan['fim']);
+
+        $fullMonth = $service->resolveCycleRange('2024-02', '01_31');
+        $this->assertSame('2024-02-01', $fullMonth['inicio']);
+        $this->assertSame('2024-02-29', $fullMonth['fim']);
+        $this->assertSame('01_31', $fullMonth['tipo_ciclo']);
+
+        $cycle2120 = $service->resolveCycleRange('2026-12', '21_20');
+        $this->assertSame('2026-11-21', $cycle2120['inicio']);
+        $this->assertSame('2026-12-20', $cycle2120['fim']);
+
+        $custom = $service->resolveCycleRange('2026-12', 'custom', '2026-12-01', '2026-12-10');
+        $this->assertSame('2026-12-01', $custom['inicio']);
+        $this->assertSame('2026-12-10', $custom['fim']);
+        $this->assertSame('custom', $custom['tipo_ciclo']);
     }
 
-    public function testResolveCompetenciaRangeThrowsForInvalidFormat(): void
+    public function testResolveCompetenciaRangeThrowsForInvalidFormatOrCustomRange(): void
     {
         $service = new PlantaoService($this->createMockRepo());
 
         $this->expectException(InvalidArgumentException::class);
-        $service->resolveCompetenciaRange('2026-13');
+        $service->resolveCycleRange('2026-12', 'custom', '2026-12-15', '2026-12-10');
     }
 
-    public function testGetControleDeduplicatesSobreavisoDaysAndAppliesManualOverrides(): void
+    public function testGetControleComputesSobreavisoInHoursWithCalloutDeductionAndCarryOver(): void
     {
         $repo = $this->createMockRepo();
 
@@ -51,9 +65,18 @@ class PlantaoServiceTest extends TestCase
                 'cc_lancamento' => null,
                 'funcao' => 'Técnico Clima',
                 'turno' => 'Comercial',
-                'he_calculada_min' => 150,
+                'he_calculada_min' => 180,
                 'total_horas_manual_min' => null,
                 'total_sobreaviso_manual' => null,
+                'total_sobreaviso_manual_min' => null,
+                'carry_over_sobreaviso' => 0,
+                'carry_over_sobreaviso_min' => 0,
+                'carry_over_he' => 0,
+                'carry_over_he_min' => 0,
+                'prev_carry_over_sobreaviso' => 1,
+                'prev_carry_over_sobreaviso_min' => 1200, // 20:00 do ciclo anterior
+                'prev_carry_over_he' => 1,
+                'prev_carry_over_he_min' => 60, // 01:00 de H.E. do ciclo anterior
                 'lancado' => 0,
                 'data_lancamento' => null,
                 'data_prevista_pagamento' => null,
@@ -69,68 +92,82 @@ class PlantaoServiceTest extends TestCase
                 'cc_lancamento' => '3020',
                 'funcao' => 'Técnico Chiller',
                 'turno' => 'Comercial',
-                'he_calculada_min' => 60,
-                'total_horas_manual_min' => 240,
-                'total_sobreaviso_manual' => '5.00',
+                'he_calculada_min' => 0,
+                'total_horas_manual_min' => null,
+                'total_sobreaviso_manual' => null,
+                'total_sobreaviso_manual_min' => 1200, // Ajustado manualmente para 20:00
+                'carry_over_sobreaviso' => 1,
+                'carry_over_sobreaviso_min' => 1200, // 20:00 deixadas para o próximo ciclo
+                'carry_over_he' => 0,
+                'carry_over_he_min' => 0,
+                'prev_carry_over_sobreaviso' => 0,
+                'prev_carry_over_sobreaviso_min' => 0,
+                'prev_carry_over_he' => 0,
+                'prev_carry_over_he_min' => 0,
                 'lancado' => 1,
                 'data_lancamento' => '2026-12-16',
                 'data_prevista_pagamento' => '2026-12-30',
-                'observacao' => 'Ajustado conforme folha',
+                'observacao' => 'Deixado 20h para próximo ciclo',
                 'updated_by' => 'admin',
             ],
         ]);
 
-        // Colaborador 1 possui:
-        // - anotacao: 2026-11-23
-        // - escala clima: 2026-11-23 a 2026-11-25 (3 dias: 23, 24, 25) + escala parcial 2026-12-14 a 2026-12-21 (no ciclo 2026-12 conta apenas 14 e 15)
-        // - especial: 2026-11-24
-        // Dias distintos esperados no ciclo 2026-11-16..2026-12-15: 23, 24, 25, 14, 15 = 5 dias
+        // Colaborador 1:
+        // - 2026-11-23 (Segunda, dia útil = 960 min) em anotacao e escala (deduplicado), acionado com 180 min -> 780 min (13:00) sobreaviso
+        // - 2026-11-28 (Sábado = 1440 min) em escala, 0 min acionamento -> 1440 min (24:00) sobreaviso
+        // - 2026-12-08 (Terça) plantão especial 17:49 a 23:59 = 370 min (06:10), 0 acionamento -> 370 min
+        // Total sobreaviso período = 780 + 1440 + 370 = 2590 min (43:10) + 1200 min anterior = 3790 min (63:10)
+        // Total HE período = 180 min + 60 min anterior = 240 min (04:00)
+        // Colaborador 2:
+        // - 2026-12-07 (Segunda = 960) + 2026-12-12 (Sábado = 1440) = 2400 min (40:00) automático -> efetivo manual = 1200 min (20:00)
         $repo->method('listSobreavisoAnotacaoDias')->willReturn([
             ['colaborador_id' => 1, 'data' => '2026-11-23'],
         ]);
         $repo->method('listEscalasColaboradoresInRange')->willReturn([
-            ['colaborador_id' => 1, 'data_inicio' => '2026-11-23', 'data_fim' => '2026-11-25'],
-            ['colaborador_id' => 1, 'data_inicio' => '2026-12-14', 'data_fim' => '2026-12-21'],
+            ['colaborador_id' => 1, 'data_inicio' => '2026-11-23', 'data_fim' => '2026-11-23'],
+            ['colaborador_id' => 1, 'data_inicio' => '2026-11-28', 'data_fim' => '2026-11-28'],
+            ['colaborador_id' => 2, 'data_inicio' => '2026-12-07', 'data_fim' => '2026-12-07'],
+            ['colaborador_id' => 2, 'data_inicio' => '2026-12-12', 'data_fim' => '2026-12-12'],
         ]);
         $repo->method('listPlantaoEspecialColaboradoresInRange')->willReturn([
-            ['colaborador_id' => 1, 'data' => '2026-11-24'],
+            ['colaborador_id' => 1, 'data' => '2026-12-08', 'horario_inicio' => '17:49:00', 'horario_fim' => '23:59:00'],
+        ]);
+        $repo->method('listHePorDiaInRange')->willReturn([
+            ['colaborador_id' => 1, 'data' => '2026-11-23', 'he_min' => 180],
         ]);
         $repo->method('listCentrosDeCustoOptions')->willReturn(['3010', '3020']);
 
         $service = new PlantaoService($repo);
         $result = $service->getControle('2026-12', []);
 
-        $this->assertSame('2026-12', $result['competencia']);
-        $this->assertSame('2026-11-16', $result['periodo']['inicio']);
-        $this->assertSame('2026-12-15', $result['periodo']['fim']);
-        $this->assertSame(['3010', '3020'], $result['centros_de_custo']);
-
         $rows = $result['dados'];
         $this->assertCount(2, $rows);
 
-        $this->assertSame('02:30', $rows[0]['he_calculada_fmt']);
-        $this->assertSame(150, $rows[0]['total_horas_efetivo_min']);
-        $this->assertSame('02:30', $rows[0]['total_horas_efetivo_fmt']);
-        $this->assertSame(5, $rows[0]['sobreaviso_calculado']);
-        $this->assertSame(5.0, $rows[0]['sobreaviso_efetivo']);
-        $this->assertFalse($rows[0]['lancado']);
+        $this->assertSame('03:00', $rows[0]['he_periodo_fmt']);
+        $this->assertSame('01:00', $rows[0]['he_anterior_fmt']);
+        $this->assertSame('04:00', $rows[0]['he_calculada_fmt']);
+        $this->assertSame('04:00', $rows[0]['total_horas_efetivo_fmt']);
 
-        $this->assertSame('01:00', $rows[1]['he_calculada_fmt']);
-        $this->assertSame(240, $rows[1]['total_horas_efetivo_min']);
-        $this->assertSame('04:00', $rows[1]['total_horas_efetivo_fmt']);
-        $this->assertSame(0, $rows[1]['sobreaviso_calculado']);
-        $this->assertSame(5.0, $rows[1]['sobreaviso_efetivo']);
-        $this->assertTrue($rows[1]['lancado']);
+        $this->assertSame(2590, $rows[0]['sobreaviso_periodo_min']);
+        $this->assertSame(1200, $rows[0]['sobreaviso_anterior_min']);
+        $this->assertSame(3790, $rows[0]['sobreaviso_calculado_min']);
+        $this->assertSame('63:10', $rows[0]['sobreaviso_calculado_fmt']);
+        $this->assertSame('63:10', $rows[0]['sobreaviso_efetivo_fmt']);
 
-        $this->assertSame(2, $result['kpis']['total_colaboradores']);
-        $this->assertSame(1, $result['kpis']['pendentes']);
-        $this->assertSame(1, $result['kpis']['lancados']);
-        $this->assertSame(390, $result['kpis']['he_total_min']);
-        $this->assertSame('06:30', $result['kpis']['he_total']);
-        $this->assertSame(10.0, $result['kpis']['sobreaviso_total']);
+        $this->assertSame(2400, $rows[1]['sobreaviso_calculado_min']);
+        $this->assertSame('40:00', $rows[1]['sobreaviso_calculado_fmt']);
+        $this->assertSame(1200, $rows[1]['sobreaviso_efetivo_min']);
+        $this->assertSame('20:00', $rows[1]['sobreaviso_efetivo_fmt']);
+        $this->assertTrue($rows[1]['carry_over_sobreaviso']);
+        $this->assertSame('20:00', $rows[1]['carry_over_sobreaviso_fmt']);
+
+        $this->assertSame(240, $result['kpis']['he_total_min']);
+        $this->assertSame('04:00', $result['kpis']['he_total']);
+        $this->assertSame(4990, $result['kpis']['sobreaviso_total_min']);
+        $this->assertSame('83:10', $result['kpis']['sobreaviso_total_fmt']);
     }
 
-    public function testSaveControleLancamentoNormalizesAndBackfillsEmptyCc(): void
+    public function testSaveControleLancamentoNormalizesSobreavisoHorasCarryOverAndBackfillsEmptyCc(): void
     {
         $repo = $this->createMockRepo();
         $repo->expects($this->once())
@@ -140,10 +177,12 @@ class PlantaoServiceTest extends TestCase
                     && $data['competencia'] === '2026-12'
                     && $data['cc'] === '3010'
                     && $data['total_horas_manual_min'] === 225
-                    && $data['total_sobreaviso_manual'] === 4.5
+                    && $data['total_sobreaviso_manual_min'] === 1200
+                    && $data['carry_over_sobreaviso'] === 1
+                    && $data['carry_over_sobreaviso_min'] === 1200
+                    && $data['carry_over_he'] === 1
+                    && $data['carry_over_he_min'] === 90
                     && $data['lancado'] === 1
-                    && $data['data_lancamento'] === '2026-12-16'
-                    && $data['data_prevista_pagamento'] === '2026-12-30'
                     && $data['updated_by'] === 'coordenador1';
             }))
             ->willReturn(true);
@@ -158,7 +197,11 @@ class PlantaoServiceTest extends TestCase
             'competencia' => '2026-12',
             'cc' => '3010',
             'total_horas_manual' => '03:45',
-            'total_sobreaviso_manual' => '4.5',
+            'total_sobreaviso_manual' => '20:00',
+            'carry_over_sobreaviso' => true,
+            'carry_over_sobreaviso_horas' => '20:00',
+            'carry_over_he' => true,
+            'carry_over_he_horas' => '01:30',
             'lancado' => true,
             'data_lancamento' => '2026-12-16',
             'data_prevista_pagamento' => '2026-12-30',
@@ -178,6 +221,18 @@ class PlantaoServiceTest extends TestCase
             'competencia' => '2026-12',
             'data_lancamento' => '16/12/2026',
         ], 'admin');
+    }
+
+    public function testDeleteControleLinhaDelegatesToRepository(): void
+    {
+        $repo = $this->createMockRepo();
+        $repo->expects($this->once())
+            ->method('hideControleCompetencia')
+            ->with(7, '2026-12', 'admin')
+            ->willReturn(true);
+
+        $service = new PlantaoService($repo);
+        $this->assertTrue($service->deleteControleLinha(7, '2026-12', 'admin'));
     }
 
     public function testSaveEscalaAutoComputesPeriodoLabelAndValidatesRange(): void

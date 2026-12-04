@@ -32,8 +32,13 @@ class PlantaoControllerTest extends TestCase
         $this->assertTrue(AuthService::requireRole((object) ['role' => 'gerente'], 'plantao', 'PUT', null));
         $this->assertTrue(AuthService::requireRole((object) ['role' => 'administrativo'], 'plantao', 'GET', null));
         $this->assertTrue(AuthService::requireRole((object) ['role' => 'administrativo'], 'plantao', 'POST', null));
+        $this->assertTrue(AuthService::requireRole((object) ['role' => 'admin'], 'plantao', 'DELETE', null));
+        $this->assertFalse(AuthService::requireRole((object) ['role' => 'coordenador'], 'plantao', 'DELETE', null));
+        $this->assertFalse(AuthService::requireRole((object) ['role' => 'gerente'], 'plantao', 'DELETE', null));
+        $this->assertFalse(AuthService::requireRole((object) ['role' => 'administrativo'], 'plantao', 'DELETE', null));
         $this->assertFalse(AuthService::requireRole((object) ['role' => 'cliente'], 'plantao', 'GET', null));
         $this->assertFalse(AuthService::requireRole((object) ['role' => 'cliente'], 'plantao', 'POST', null));
+        $this->assertFalse(AuthService::requireRole((object) ['role' => 'cliente'], 'plantao', 'DELETE', null));
 
         $ref = new \ReflectionClass(RateLimitMiddleware::class);
         $limits = $ref->getConstant('LIMITS');
@@ -122,5 +127,25 @@ class PlantaoControllerTest extends TestCase
         $decoded = json_decode($output, true);
         $this->assertTrue($decoded['success']);
         $this->assertSame(99, $decoded['id']);
+    }
+
+    public function testDeleteControleCallsServiceAndReturnsSuccess(): void
+    {
+        $mockService = $this->createMock(PlantaoService::class);
+        $mockService->expects($this->once())
+            ->method('deleteControleLinha')
+            ->with(12, '2026-12', 'admin1')
+            ->willReturn(true);
+
+        $_GET['colaborador_id'] = '12';
+        $_GET['competencia'] = '2026-12';
+        $controller = new PlantaoController($mockService);
+
+        ob_start();
+        $controller->deleteControle(null, (object) ['username' => 'admin1']);
+        $output = ob_get_clean();
+
+        $decoded = json_decode($output, true);
+        $this->assertTrue($decoded['success']);
     }
 }
