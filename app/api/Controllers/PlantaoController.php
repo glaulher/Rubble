@@ -135,6 +135,60 @@ class PlantaoController
         }
     }
 
+    public function exportEscalasXlsx(): void
+    {
+        try {
+            $filters = [
+                'data_inicio' => isset($_GET['data_inicio']) && trim((string) $_GET['data_inicio']) !== ''
+                    ? trim((string) $_GET['data_inicio'])
+                    : null,
+                'data_fim' => isset($_GET['data_fim']) && trim((string) $_GET['data_fim']) !== ''
+                    ? trim((string) $_GET['data_fim'])
+                    : null,
+            ];
+
+            $res = $this->service->exportEscalasXlsx($filters);
+            if (!($res['success'] ?? false)) {
+                Response::json(
+                    ['success' => false, 'message' => $res['message'] ?? 'Erro ao exportar planilha Excel.'],
+                    (int) ($res['code'] ?? 400)
+                );
+                return;
+            }
+
+            $outputPath = (string) ($res['output_path'] ?? '');
+            if ($outputPath === '' || !is_file($outputPath)) {
+                Response::json(['success' => false, 'message' => 'Arquivo Excel não foi gerado.'], 500);
+                return;
+            }
+
+            $downloadName = 'escala_plantao_' . date('Ymd_His') . '.xlsx';
+            if (Response::$exitEnabled && ob_get_level()) {
+                ob_end_clean();
+            }
+            if (!headers_sent()) {
+                header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+                header('Content-Disposition: attachment; filename="' . $downloadName . '"');
+                header('Content-Length: ' . (string) filesize($outputPath));
+                header('Access-Control-Expose-Headers: Content-Disposition');
+                header('Cache-Control: no-cache, no-store, must-revalidate');
+            }
+
+            readfile($outputPath);
+            @unlink($outputPath);
+
+            if (Response::$exitEnabled) {
+                exit;
+            }
+        } catch (\Exception $e) {
+            Response::error($e->getMessage(), 400);
+            return;
+        } catch (\Throwable $e) {
+            Response::serverError($e);
+            return;
+        }
+    }
+
     public function saveEscala(?array $bodyOverride = null, mixed $authUser = null): void
     {
         try {

@@ -31,9 +31,9 @@ import { initDiarioList } from '/public/js/diario/list.js?v=69';
 import { initTeams } from '/public/js/teams/list.js?v=2';
 import { initPublicSign } from '/public/js/termo/public-sign.js?v=33';
 import { initHoras } from '/public/js/horas/horas-ui.js?v=70';
-import { initPlantao } from '/public/js/plantao/plantao-ui.js?v=7';
+import { initPlantao } from '/public/js/plantao/plantao-ui.js?v=8';
 
-const VIEW_VERSION = 79;
+const VIEW_VERSION = 80;
 
 export async function loadPage(url) {
   try {

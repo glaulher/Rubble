@@ -64,7 +64,8 @@ describe('Plantão & Controle de H.E. / Sobreaviso (#/plantao)', () => {
     expect(view).toContain('id="tbodyEscalaChiller"');
     expect(view).toContain('id="btnNovaEscala"');
     expect(view).toContain('id="btnNovoPlantaoEspecial"');
-    expect(view).toContain('id="btnExportEscalaCsv"');
+    expect(view).toContain('id="btnExportEscalaXlsx"');
+    expect(view).toContain('Exportar Excel Escalas');
 
     // Modals
     expect(view).toContain('id="modalControleLancamento"');

@@ -22,10 +22,12 @@ class PlantaoService
     ];
 
     private PlantaoRepository $repository;
+    private string $pythonExporterPath;
 
-    public function __construct(?PlantaoRepository $repository = null)
+    public function __construct(?PlantaoRepository $repository = null, ?string $pythonExporterPath = null)
     {
         $this->repository = $repository ?? new PlantaoRepository();
+        $this->pythonExporterPath = $pythonExporterPath ?? dirname(__DIR__) . '/Python/plantao_xlsx_exporter.py';
     }
 
     public function resolveCompetenciaRange(string $competencia): array
@@ -645,6 +647,77 @@ class PlantaoService
             'especiais_inseridos' => $especiaisInseridos,
             'especiais_ignorados' => $especiaisIgnorados,
         ];
+    }
+
+    public function exportEscalasXlsx(array $filters = []): array
+    {
+        $escalas = $this->getEscalas($filters);
+        if (empty($escalas['clima']) && empty($escalas['especial']) && empty($escalas['chiller'])) {
+            return [
+                'success' => false,
+                'message' => 'Nenhuma escala encontrada para exportar.',
+                'code' => 404,
+            ];
+        }
+
+        if (!is_file($this->pythonExporterPath) || !is_readable($this->pythonExporterPath)) {
+            return [
+                'success' => false,
+                'message' => 'Exportador Excel não encontrado no servidor.',
+                'code' => 500,
+            ];
+        }
+
+        $tempDir = sys_get_temp_dir() . '/rubble_plantao_export';
+        if (!is_dir($tempDir)) {
+            @mkdir($tempDir, 0775, true);
+        }
+
+        $token = date('Ymd_His') . '_' . bin2hex(random_bytes(4));
+        $inputJsonPath = $tempDir . '/plantao_' . $token . '.json';
+        $outputXlsxPath = $tempDir . '/escala_plantao_' . $token . '.xlsx';
+
+        try {
+            $jsonPayload = json_encode($escalas, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+            if (file_put_contents($inputJsonPath, $jsonPayload) === false) {
+                return [
+                    'success' => false,
+                    'message' => 'Falha ao preparar dados para exportação.',
+                    'code' => 500,
+                ];
+            }
+
+            $cmd = sprintf(
+                'python3 %s --input %s --output %s 2>&1',
+                escapeshellarg($this->pythonExporterPath),
+                escapeshellarg($inputJsonPath),
+                escapeshellarg($outputXlsxPath)
+            );
+            $outputLines = [];
+            $returnCode = 0;
+            exec($cmd, $outputLines, $returnCode);
+
+            if ($returnCode !== 0 || !is_file($outputXlsxPath)) {
+                return [
+                    'success' => false,
+                    'message' => 'Falha ao gerar planilha Excel: ' . implode(' ', $outputLines),
+                    'code' => 500,
+                ];
+            }
+
+            return [
+                'success' => true,
+                'output_path' => $outputXlsxPath,
+            ];
+        } catch (\Throwable $e) {
+            return [
+                'success' => false,
+                'message' => 'Erro ao exportar planilha Excel.',
+                'code' => 500,
+            ];
+        } finally {
+            @unlink($inputJsonPath);
+        }
     }
 
     public function matchColaboradorIdsFromText(string $text, array $colaboradores): array

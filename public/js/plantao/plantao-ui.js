@@ -393,7 +393,7 @@ function switchTab(tab) {
   const contentControle = document.getElementById('tabContentControleHe');
   const contentEscala = document.getElementById('tabContentEscalaPlantao');
   const btnExpControle = document.getElementById('btnExportControleCsv');
-  const btnExpEscala = document.getElementById('btnExportEscalaCsv');
+  const btnExpEscala = document.getElementById('btnExportEscalaXlsx');
 
   const isControle = tab === 'controle';
   contentControle?.classList.toggle('hidden', !isControle);
@@ -913,13 +913,34 @@ function bindPlantaoEvents(root) {
     triggerCsvDownload(`controle_he_sobreaviso_${plantaoState.competencia || 'ciclo'}.csv`, csv);
   });
 
-  document.getElementById('btnExportEscalaCsv')?.addEventListener('click', () => {
-    const csv = buildEscalaPlantaoCsvContent(
-      plantaoState.escalasData.clima,
-      plantaoState.escalasData.especial,
-      plantaoState.escalasData.chiller
-    );
-    triggerCsvDownload(`escala_plantao_${plantaoState.competencia || getTodayIso()}.csv`, csv);
+  document.getElementById('btnExportEscalaXlsx')?.addEventListener('click', async () => {
+    const inicio = document.getElementById('escalaFilterInicio')?.value || '';
+    const fim = document.getElementById('escalaFilterFim')?.value || '';
+    const params = new URLSearchParams({ route: 'plantao', action: 'export-escalas-xlsx' });
+    if (inicio) params.set('data_inicio', inicio);
+    if (fim) params.set('data_fim', fim);
+
+    try {
+      notify('Gerando planilha Excel...', 'loading');
+      const res = await apiFetch(buildPlantaoUrl(params));
+      if (!res || !res.ok) {
+        const errJson = await res?.json().catch(() => null);
+        notify(errJson?.message || 'Erro ao exportar planilha Excel.', 'error');
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `escala_plantao_${plantaoState.competencia || getTodayIso()}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      notify('Planilha Excel gerada com sucesso.', 'success');
+    } catch (err) {
+      notify(err.message || 'Erro ao exportar planilha Excel.', 'error');
+    }
   });
 
   document.getElementById('btnFiltrarEscalas')?.addEventListener('click', () => loadEscalas());

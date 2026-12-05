@@ -172,4 +172,22 @@ class PlantaoControllerTest extends TestCase
         $this->assertSame(6, $decoded['escalas_inseridas']);
         $this->assertSame(4, $decoded['especiais_inseridos']);
     }
+
+    public function testExportEscalasXlsxReturnsErrorJsonWhenServiceFails(): void
+    {
+        $mockService = $this->createMock(PlantaoService::class);
+        $mockService->expects($this->once())
+            ->method('exportEscalasXlsx')
+            ->willReturn(['success' => false, 'message' => 'Nenhuma escala encontrada.', 'code' => 404]);
+
+        $controller = new PlantaoController($mockService);
+
+        ob_start();
+        $controller->exportEscalasXlsx();
+        $output = ob_get_clean();
+
+        $decoded = json_decode($output, true);
+        $this->assertFalse($decoded['success']);
+        $this->assertSame('Nenhuma escala encontrada.', $decoded['message']);
+    }
 }

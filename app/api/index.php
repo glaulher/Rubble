@@ -652,6 +652,8 @@ $router->addRoute('plantao', 'GET', function () {
         $controller->getControle();
     } elseif ($action === 'escalas') {
         $controller->getEscalas();
+    } elseif ($action === 'export-escalas-xlsx') {
+        $controller->exportEscalasXlsx();
     } elseif ($action === 'opcoes') {
         $controller->getOptions();
     } else {
