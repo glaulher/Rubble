@@ -156,6 +156,26 @@ class PlantaoController
         }
     }
 
+    public function importEscalas(?array $bodyOverride = null, mixed $authUser = null): void
+    {
+        try {
+            $body = $bodyOverride ?? Request::body();
+            $userId = $this->extractUserId($authUser);
+            $summary = $this->service->importEscalasBatch($body, $userId);
+            Response::json(array_merge([
+                'success' => true,
+                'message' => 'Escalas importadas com sucesso.',
+            ], $summary));
+            return;
+        } catch (\Exception $e) {
+            Response::error($e->getMessage(), 400);
+            return;
+        } catch (\Throwable $e) {
+            Response::serverError($e);
+            return;
+        }
+    }
+
     public function updateEscala(?array $bodyOverride = null): void
     {
         try {

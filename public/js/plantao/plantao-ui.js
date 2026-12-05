@@ -115,6 +115,153 @@ function csvLine(cells) {
   return cells.map(escapeCsvCell).join(';');
 }
 
+function toIsoDateFromBr(brDate) {
+  const m = String(brDate ?? '').trim().match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (!m) return '';
+  return `${m[3]}-${m[2]}-${m[1]}`;
+}
+
+export function parseEscalaImportText(rawText, defaultYear = new Date().getFullYear()) {
+  const result = { clima: [], especial: [], chiller: [] };
+  const text = String(rawText ?? '').trim();
+  if (!text) return result;
+
+  const explicitYears = Array.from(text.matchAll(/\b\d{2}\/\d{2}\/(\d{4})\b/g)).map((m) => Number(m[1]));
+  const minYear = explicitYears.length ? Math.min(...explicitYears) : defaultYear;
+  const maxYear = explicitYears.length ? Math.max(...explicitYears) : defaultYear;
+
+  const headerRegex = /(Escala\s+Clima|Plant[aã]o\s+Especial|Escala\s+Chiller)/gi;
+  const markers = [];
+  let match;
+  while ((match = headerRegex.exec(text)) !== null) {
+    const rawHeader = match[1].toLowerCase();
+    const section = rawHeader.includes('especial')
+      ? 'especial'
+      : rawHeader.includes('chiller')
+        ? 'chiller'
+        : 'clima';
+    markers.push({ section, start: match.index, end: match.index + match[0].length });
+  }
+
+  for (let i = 0; i < markers.length; i++) {
+    const current = markers[i];
+    const nextStart = i + 1 < markers.length ? markers[i + 1].start : text.length;
+    const body = text.slice(current.end, nextStart).trim();
+
+    if (current.section === 'especial') {
+      const cleaned = body.replace(/^[\s;|\t]*Data[\s;|\t]*Hor[aá]rio[\s;|\t]*Colaborador[\s;|\t]*/i, '');
+      const espRegex = /(\d{2}\/\d{2}(?:\/\d{4})?)[\s;|\t]*(\d{2}:\d{2})h?\s*[-–a]\s*(\d{2}:\d{2})h?/gi;
+      const matches = [];
+      let m;
+      while ((m = espRegex.exec(cleaned)) !== null) {
+        matches.push({
+          dateStr: m[1],
+          hIni: m[2],
+          hFim: m[3],
+          start: m.index,
+          end: m.index + m[0].length,
+        });
+      }
+
+      let lastMonth = 0;
+      let rollingYear = minYear;
+      for (let j = 0; j < matches.length; j++) {
+        const cur = matches[j];
+        const colabEnd = j + 1 < matches.length ? matches[j + 1].start : cleaned.length;
+        const colaboradorNome = cleaned.slice(cur.end, colabEnd).replace(/^[\s;|\t]+|[\s;|\t]+$/g, '');
+
+        let isoDate = '';
+        if (cur.dateStr.length === 10) {
+          isoDate = toIsoDateFromBr(cur.dateStr);
+        } else {
+          const [dd, mm] = cur.dateStr.split('/');
+          const monthNum = Number(mm);
+          if (maxYear > minYear) {
+            rollingYear = monthNum <= 3 ? maxYear : minYear;
+          } else if (lastMonth > 0 && monthNum < lastMonth) {
+            rollingYear++;
+          }
+          lastMonth = monthNum;
+          isoDate = `${rollingYear}-${mm}-${dd}`;
+        }
+
+        if (isoDate && colaboradorNome) {
+          result.especial.push({
+            data: isoDate,
+            horario_inicio: cur.hIni,
+            horario_fim: cur.hFim,
+            colaborador_nome: colaboradorNome,
+          });
+        }
+      }
+      continue;
+    }
+
+    // Escala Clima / Escala Chiller
+    const cleaned = body.replace(/^[\s;|\t]*Per[ií]odo[\s;|\t]*Datas[\s;|\t]*Colaboradores[\s;|\t]*Contato(?:\s+Equipe)?[\s;|\t]*/i, '');
+    const rangeRegex = /(\d{2}\/\d{2}\/\d{4})\s*a\s*(\d{2}\/\d{2}\/\d{4})/gi;
+    const rangeMatches = [];
+    let rm;
+    while ((rm = rangeRegex.exec(cleaned)) !== null) {
+      rangeMatches.push({
+        startBr: rm[1],
+        endBr: rm[2],
+        start: rm.index,
+        end: rm.index + rm[0].length,
+      });
+    }
+
+    let prevSliceEnd = 0;
+    for (let j = 0; j < rangeMatches.length; j++) {
+      const cur = rangeMatches[j];
+      const periodoRaw = cleaned.slice(prevSliceEnd, cur.start).replace(/^[\s;|\t]+|[\s;|\t]+$/g, '');
+      const segmentEnd = j + 1 < rangeMatches.length ? rangeMatches[j + 1].start : cleaned.length;
+      const tail = cleaned.slice(cur.end, segmentEnd);
+
+      let colaboradoresTexto = '';
+      let contatoEquipe = '';
+      let consumedLength = tail.length;
+
+      // Caso 1: delimitado por quebra de linha (CSV / TSV)
+      const nlMatch = tail.match(/\r?\n/);
+      if (nlMatch) {
+        const linePart = tail.slice(0, nlMatch.index);
+        consumedLength = nlMatch.index + nlMatch[0].length;
+        const phoneInLine = linePart.match(/((?:\(?\d{2}\)?\s*)?\d{4,5}-\d{4})\s*$/);
+        if (phoneInLine) {
+          contatoEquipe = phoneInLine[1].trim();
+          colaboradoresTexto = linePart.slice(0, phoneInLine.index).replace(/^[\s;|\t]+|[\s;|\t]+$/g, '');
+        } else {
+          colaboradoresTexto = linePart.replace(/^[\s;|\t]+|[\s;|\t]+$/g, '');
+        }
+      } else {
+        // Caso 2: colado sem quebra de linha -> telefone delimita o fim da linha
+        const phoneMatch = tail.match(/((?:\(?\d{2}\)?\s*)?\d{4,5}-\d{4})/);
+        if (phoneMatch) {
+          colaboradoresTexto = tail.slice(0, phoneMatch.index).replace(/^[\s;|\t]+|[\s;|\t]+$/g, '');
+          contatoEquipe = phoneMatch[1].trim();
+          consumedLength = phoneMatch.index + phoneMatch[0].length;
+        } else {
+          colaboradoresTexto = tail.replace(/^[\s;|\t]+|[\s;|\t]+$/g, '');
+        }
+      }
+
+      prevSliceEnd = cur.end + consumedLength;
+
+      result[current.section].push({
+        tipo: current.section,
+        periodo_label: periodoRaw || 'Segunda - Segunda',
+        data_inicio: toIsoDateFromBr(cur.startBr),
+        data_fim: toIsoDateFromBr(cur.endBr),
+        colaboradores_texto: colaboradoresTexto,
+        contato_equipe: contatoEquipe || null,
+      });
+    }
+  }
+
+  return result;
+}
+
 export function buildEscalaPlantaoCsvContent(climaRows = [], especialRows = [], chillerRows = []) {
   const lines = [];
 
@@ -787,6 +934,67 @@ function bindPlantaoEvents(root) {
   document.getElementById('btnNovaEscala')?.addEventListener('click', () => openModalEscala('clima'));
   document.getElementById('btnNovoPlantaoEspecial')?.addEventListener('click', () => openModalEspecial());
 
+  const updateImportPreview = () => {
+    const raw = document.getElementById('importEscalaTexto')?.value || '';
+    const previewEl = document.getElementById('importEscalaPreview');
+    if (!previewEl) return;
+    if (!raw.trim()) {
+      previewEl.textContent = 'Cole ou carregue uma tabela para visualizar os itens detectados.';
+      return;
+    }
+    const parsed = parseEscalaImportText(raw);
+    previewEl.textContent = `Detectados: ${parsed.clima.length} Escala Clima, ${parsed.especial.length} Plantão Especial, ${parsed.chiller.length} Escala Chiller.`;
+  };
+
+  document.getElementById('btnImportarEscala')?.addEventListener('click', () => {
+    const txt = document.getElementById('importEscalaTexto');
+    const fileInput = document.getElementById('importEscalaFile');
+    if (txt) txt.value = '';
+    if (fileInput) fileInput.value = '';
+    updateImportPreview();
+    document.getElementById('modalImportarEscala')?.classList.remove('hidden');
+  });
+  document.getElementById('btnCloseModalImportarEscala')?.addEventListener('click', () => {
+    document.getElementById('modalImportarEscala')?.classList.add('hidden');
+  });
+  document.getElementById('btnCancelModalImportarEscala')?.addEventListener('click', () => {
+    document.getElementById('modalImportarEscala')?.classList.add('hidden');
+  });
+  document.getElementById('importEscalaTexto')?.addEventListener('input', updateImportPreview);
+  document.getElementById('importEscalaFile')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const content = await file.text();
+    const txt = document.getElementById('importEscalaTexto');
+    if (txt) txt.value = content;
+    updateImportPreview();
+  });
+  document.getElementById('formImportarEscala')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const raw = document.getElementById('importEscalaTexto')?.value || '';
+    const parsed = parseEscalaImportText(raw);
+    const total = parsed.clima.length + parsed.especial.length + parsed.chiller.length;
+    if (total === 0) {
+      notify('Nenhuma escala válida encontrada no texto informado.', 'error');
+      return;
+    }
+    try {
+      const data = await fetchPlantaoJson({ route: 'plantao', action: 'importar-escalas' }, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(parsed),
+      });
+      document.getElementById('modalImportarEscala')?.classList.add('hidden');
+      notify(
+        `Importação concluída: ${data.escalas_inseridas ?? 0} escala(s) e ${data.especiais_inseridos ?? 0} especial(is) adicionado(s).`,
+        'success'
+      );
+      await Promise.all([loadEscalas(), loadControle()]);
+    } catch (err) {
+      notify(err.message || 'Erro ao importar escalas.', 'error');
+    }
+  });
+
   document.getElementById('btnCloseModalControle')?.addEventListener('click', () => {
     document.getElementById('modalControleLancamento').classList.add('hidden');
   });
@@ -808,6 +1016,25 @@ function bindPlantaoEvents(root) {
     document.getElementById('modalPlantaoEspecial').classList.add('hidden');
   });
 
+  const syncCheckboxesFromText = (sourceText) => {
+    if (!sourceText) return;
+    const norm = String(sourceText).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const tokens = norm.split(/\s*[\/,+&]+\s*|\s+-\s+|\s+e\s+/i).map((t) => t.trim()).filter(Boolean);
+    document.querySelectorAll('.escala-colab-checkbox').forEach((cb) => {
+      const colab = plantaoState.options.colaboradores.find((c) => String(c.id) === String(cb.value));
+      if (!colab) return;
+      const colabNorm = String(colab.nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      const colabWords = colabNorm.split(/\s+/).filter(Boolean);
+      const matched = tokens.some((tok) => {
+        const tokWords = tok.split(/\s+/).filter(Boolean);
+        return tokWords.length >= 2
+          ? tokWords.every((w) => colabWords.includes(w))
+          : tokWords.length === 1 && colabWords.includes(tokWords[0]);
+      });
+      if (matched) cb.checked = true;
+    });
+  };
+
   // Auto-preenchimento ao selecionar equipe cadastrada
   document.getElementById('escalaEquipeId')?.addEventListener('change', (e) => {
     const eq = plantaoState.options.equipes.find((item) => String(item.id) === String(e.target.value));
@@ -821,16 +1048,11 @@ function bindPlantaoEvents(root) {
     if (contatoInput && !contatoInput.value.trim() && eq.contato) {
       contatoInput.value = eq.contato;
     }
+    syncCheckboxesFromText(eq.tecnico || colabTxt?.value || '');
+  });
 
-    if (eq.tecnico) {
-      const normalizedTeamText = eq.tecnico.toLowerCase();
-      document.querySelectorAll('.escala-colab-checkbox').forEach((cb) => {
-        const colab = plantaoState.options.colaboradores.find((c) => String(c.id) === String(cb.value));
-        if (colab && normalizedTeamText.includes(colab.nome.split(' ')[0].toLowerCase())) {
-          cb.checked = true;
-        }
-      });
-    }
+  document.getElementById('escalaColaboradoresTexto')?.addEventListener('blur', (e) => {
+    syncCheckboxesFromText(e.target.value);
   });
 
   document.getElementById('especialColaboradorId')?.addEventListener('change', (e) => {

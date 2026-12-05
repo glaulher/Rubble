@@ -212,9 +212,65 @@ class PlantaoService
         );
 
         $anotacoes = $this->repository->listSobreavisoAnotacaoDias($range['inicio'], $range['fim']);
-        $escalas = $this->repository->listEscalasColaboradoresInRange($range['inicio'], $range['fim']);
-        $especiais = $this->repository->listPlantaoEspecialColaboradoresInRange($range['inicio'], $range['fim']);
+        $escalasLinks = $this->repository->listEscalasColaboradoresInRange($range['inicio'], $range['fim']);
+        $especiaisLinked = $this->repository->listPlantaoEspecialColaboradoresInRange($range['inicio'], $range['fim']);
         $heRegistros = $this->repository->listHePorDiaInRange($range['inicio'], $range['fim']);
+
+        $allEscalas = $this->repository->listEscalas(null, $range['inicio'], $range['fim']);
+        $allEspeciais = $this->repository->listPlantaoEspecial($range['inicio'], $range['fim']);
+        $needNameMatch = false;
+        foreach ($allEscalas as $e) {
+            if (empty($e['colaborador_ids'])) {
+                $needNameMatch = true;
+                break;
+            }
+        }
+        if (!$needNameMatch) {
+            foreach ($allEspeciais as $esp) {
+                if (empty($esp['colaborador_id'])) {
+                    $needNameMatch = true;
+                    break;
+                }
+            }
+        }
+
+        $colaboradores = $needNameMatch ? $this->repository->listColaboradoresOptions() : [];
+        if ($colaboradores === [] && $needNameMatch) {
+            foreach ($rows as $r) {
+                $colaboradores[] = ['id' => (int) $r['colaborador_id'], 'nome' => (string) $r['nome']];
+            }
+        }
+
+        $escalas = $escalasLinks;
+        foreach ($allEscalas as $e) {
+            $ids = !empty($e['colaborador_ids'])
+                ? array_map('intval', $e['colaborador_ids'])
+                : $this->matchColaboradorIdsFromText((string) ($e['colaboradores_texto'] ?? ''), $colaboradores);
+            foreach ($ids as $cid) {
+                $escalas[] = [
+                    'colaborador_id' => $cid,
+                    'data_inicio' => $e['data_inicio'],
+                    'data_fim' => $e['data_fim'],
+                ];
+            }
+        }
+
+        $especiais = $especiaisLinked;
+        foreach ($allEspeciais as $esp) {
+            $cid = !empty($esp['colaborador_id']) ? (int) $esp['colaborador_id'] : null;
+            if ($cid === null) {
+                $matched = $this->matchColaboradorIdsFromText((string) ($esp['colaborador_nome'] ?? ''), $colaboradores);
+                $cid = $matched[0] ?? null;
+            }
+            if ($cid !== null) {
+                $especiais[] = [
+                    'colaborador_id' => $cid,
+                    'data' => $esp['data'],
+                    'horario_inicio' => $esp['horario_inicio'],
+                    'horario_fim' => $esp['horario_fim'],
+                ];
+            }
+        }
 
         $sobreavisoMinByColab = $this->computeSobreavisoMinutesByColaborador(
             $range['inicio'],
@@ -445,6 +501,12 @@ class PlantaoService
         $normalized = $this->validateEscalaPayload($payload);
         $normalized['created_by'] = $userId;
         $colaboradorIds = $this->normalizeColaboradorIds($payload['colaborador_ids'] ?? []);
+        if ($colaboradorIds === []) {
+            $colaboradorIds = $this->matchColaboradorIdsFromText(
+                $normalized['colaboradores_texto'],
+                $this->repository->listColaboradoresOptions()
+            );
+        }
 
         return $this->repository->saveEscala($normalized, $colaboradorIds);
     }
@@ -457,6 +519,12 @@ class PlantaoService
 
         $normalized = $this->validateEscalaPayload($payload);
         $colaboradorIds = $this->normalizeColaboradorIds($payload['colaborador_ids'] ?? []);
+        if ($colaboradorIds === []) {
+            $colaboradorIds = $this->matchColaboradorIdsFromText(
+                $normalized['colaboradores_texto'],
+                $this->repository->listColaboradoresOptions()
+            );
+        }
 
         return $this->repository->updateEscala($id, $normalized, $colaboradorIds);
     }
@@ -474,6 +542,13 @@ class PlantaoService
     {
         $normalized = $this->validatePlantaoEspecialPayload($payload);
         $normalized['created_by'] = $userId;
+        if ($normalized['colaborador_id'] === null) {
+            $matched = $this->matchColaboradorIdsFromText(
+                $normalized['colaborador_nome'],
+                $this->repository->listColaboradoresOptions()
+            );
+            $normalized['colaborador_id'] = $matched[0] ?? null;
+        }
 
         return $this->repository->savePlantaoEspecial($normalized);
     }
@@ -485,8 +560,177 @@ class PlantaoService
         }
 
         $normalized = $this->validatePlantaoEspecialPayload($payload);
+        if ($normalized['colaborador_id'] === null) {
+            $matched = $this->matchColaboradorIdsFromText(
+                $normalized['colaborador_nome'],
+                $this->repository->listColaboradoresOptions()
+            );
+            $normalized['colaborador_id'] = $matched[0] ?? null;
+        }
 
         return $this->repository->updatePlantaoEspecial($id, $normalized);
+    }
+
+    public function importEscalasBatch(array $payload, ?int $userId = null): array
+    {
+        $colaboradores = $this->repository->listColaboradoresOptions();
+        $escalasInseridas = 0;
+        $escalasIgnoradas = 0;
+        $especiaisInseridos = 0;
+        $especiaisIgnorados = 0;
+
+        foreach (['clima', 'chiller'] as $defaultTipo) {
+            $items = is_array($payload[$defaultTipo] ?? null) ? $payload[$defaultTipo] : [];
+            foreach ($items as $item) {
+                if (!is_array($item)) {
+                    continue;
+                }
+                $item['tipo'] = $item['tipo'] ?? $defaultTipo;
+                $normalized = $this->validateEscalaPayload($item);
+                $normalized['created_by'] = $userId;
+
+                if ($this->repository->findEscalaDuplicate(
+                    $normalized['tipo'],
+                    $normalized['data_inicio'],
+                    $normalized['data_fim'],
+                    $normalized['colaboradores_texto']
+                )) {
+                    $escalasIgnoradas++;
+                    continue;
+                }
+
+                $colaboradorIds = $this->normalizeColaboradorIds($item['colaborador_ids'] ?? []);
+                if ($colaboradorIds === []) {
+                    $colaboradorIds = $this->matchColaboradorIdsFromText(
+                        $normalized['colaboradores_texto'],
+                        $colaboradores
+                    );
+                }
+
+                $this->repository->saveEscala($normalized, $colaboradorIds);
+                $escalasInseridas++;
+            }
+        }
+
+        $especialItems = is_array($payload['especial'] ?? null) ? $payload['especial'] : [];
+        foreach ($especialItems as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $normalized = $this->validatePlantaoEspecialPayload($item);
+            $normalized['created_by'] = $userId;
+
+            if ($this->repository->findPlantaoEspecialDuplicate(
+                $normalized['data'],
+                $normalized['horario_inicio'],
+                $normalized['horario_fim'],
+                $normalized['colaborador_nome']
+            )) {
+                $especiaisIgnorados++;
+                continue;
+            }
+
+            if ($normalized['colaborador_id'] === null) {
+                $matched = $this->matchColaboradorIdsFromText($normalized['colaborador_nome'], $colaboradores);
+                $normalized['colaborador_id'] = $matched[0] ?? null;
+            }
+
+            $this->repository->savePlantaoEspecial($normalized);
+            $especiaisInseridos++;
+        }
+
+        return [
+            'escalas_inseridas' => $escalasInseridas,
+            'escalas_ignoradas' => $escalasIgnoradas,
+            'especiais_inseridos' => $especiaisInseridos,
+            'especiais_ignorados' => $especiaisIgnorados,
+        ];
+    }
+
+    public function matchColaboradorIdsFromText(string $text, array $colaboradores): array
+    {
+        $rawText = trim($text);
+        if ($rawText === '' || $colaboradores === []) {
+            return [];
+        }
+
+        $indexed = [];
+        foreach ($colaboradores as $c) {
+            $id = (int) ($c['id'] ?? $c['colaborador_id'] ?? 0);
+            $nomeNorm = $this->normalizePersonName((string) ($c['nome'] ?? ''));
+            if ($id > 0 && $nomeNorm !== '') {
+                $indexed[] = [
+                    'id' => $id,
+                    'nome' => $nomeNorm,
+                    'words' => array_values(array_filter(explode(' ', $nomeNorm))),
+                ];
+            }
+        }
+
+        $segments = preg_split('/\s*[\/,+&]+\s*|\s+-\s+|\s+e\s+/iu', $rawText) ?: [];
+        $matchedIds = [];
+
+        foreach ($segments as $segment) {
+            $segNorm = $this->normalizePersonName($segment);
+            if ($segNorm === '' || mb_strlen($segNorm) < 2) {
+                continue;
+            }
+
+            $segWords = array_values(array_filter(explode(' ', $segNorm)));
+            $bestScore = 0;
+            $bestId = null;
+
+            foreach ($indexed as $cand) {
+                $score = 0;
+                if ($cand['nome'] === $segNorm) {
+                    $score = 100;
+                } elseif (count($segWords) >= 2 && $this->allWordsInList($segWords, $cand['words'])) {
+                    $score = 70 + count($segWords);
+                } elseif (count($segWords) === 1 && in_array($segWords[0], $cand['words'], true)) {
+                    $score = ($cand['words'][0] === $segWords[0]) ? 55 : 50;
+                }
+
+                if ($score > $bestScore) {
+                    $bestScore = $score;
+                    $bestId = $cand['id'];
+                }
+            }
+
+            if ($bestId !== null) {
+                $matchedIds[] = $bestId;
+            }
+        }
+
+        return array_values(array_unique($matchedIds));
+    }
+
+    private function allWordsInList(array $needleWords, array $haystackWords): bool
+    {
+        foreach ($needleWords as $w) {
+            if (!in_array($w, $haystackWords, true)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private function normalizePersonName(string $name): string
+    {
+        $map = [
+            'á' => 'a', 'à' => 'a', 'â' => 'a', 'ã' => 'a', 'ä' => 'a',
+            'Á' => 'a', 'À' => 'a', 'Â' => 'a', 'Ã' => 'a', 'Ä' => 'a',
+            'é' => 'e', 'è' => 'e', 'ê' => 'e', 'ë' => 'e',
+            'É' => 'e', 'È' => 'e', 'Ê' => 'e', 'Ë' => 'e',
+            'í' => 'i', 'ì' => 'i', 'î' => 'i', 'ï' => 'i',
+            'Í' => 'i', 'Ì' => 'i', 'Î' => 'i', 'Ï' => 'i',
+            'ó' => 'o', 'ò' => 'o', 'ô' => 'o', 'õ' => 'o', 'ö' => 'o',
+            'Ó' => 'o', 'Ò' => 'o', 'Ô' => 'o', 'Õ' => 'o', 'Ö' => 'o',
+            'ú' => 'u', 'ù' => 'u', 'û' => 'u', 'ü' => 'u',
+            'Ú' => 'u', 'Ù' => 'u', 'Û' => 'u', 'Ü' => 'u',
+            'ç' => 'c', 'Ç' => 'c',
+        ];
+        $plain = strtolower(strtr(trim($name), $map));
+        return preg_replace('/\s+/', ' ', $plain) ?? '';
     }
 
     public function deletePlantaoEspecial(int $id): bool

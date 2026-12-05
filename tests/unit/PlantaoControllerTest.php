@@ -148,4 +148,28 @@ class PlantaoControllerTest extends TestCase
         $decoded = json_decode($output, true);
         $this->assertTrue($decoded['success']);
     }
+
+    public function testImportEscalasCallsServiceAndReturnsSummary(): void
+    {
+        $mockService = $this->createMock(PlantaoService::class);
+        $mockService->expects($this->once())
+            ->method('importEscalasBatch')
+            ->willReturn([
+                'escalas_inseridas' => 6,
+                'escalas_ignoradas' => 0,
+                'especiais_inseridos' => 4,
+                'especiais_ignorados' => 0,
+            ]);
+
+        $controller = new PlantaoController($mockService);
+
+        ob_start();
+        $controller->importEscalas(['clima' => [], 'especial' => [], 'chiller' => []], (object) ['id' => 1]);
+        $output = ob_get_clean();
+
+        $decoded = json_decode($output, true);
+        $this->assertTrue($decoded['success']);
+        $this->assertSame(6, $decoded['escalas_inseridas']);
+        $this->assertSame(4, $decoded['especiais_inseridos']);
+    }
 }

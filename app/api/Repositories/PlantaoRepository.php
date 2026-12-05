@@ -498,6 +498,44 @@ class PlantaoRepository extends BaseRepository
         return $ok;
     }
 
+    public function findEscalaDuplicate(string $tipo, string $dataInicio, string $dataFim, string $colaboradoresTexto): bool
+    {
+        $stmt = $this->safePrepare(
+            "SELECT id
+             FROM plantao_escalas
+             WHERE tipo = ?
+               AND data_inicio = ?
+               AND data_fim = ?
+               AND TRIM(colaboradores_texto) = TRIM(?)
+             LIMIT 1"
+        );
+        $stmt->bind_param('ssss', $tipo, $dataInicio, $dataFim, $colaboradoresTexto);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+
+        return $row !== null;
+    }
+
+    public function findPlantaoEspecialDuplicate(string $dataIso, string $horarioInicio, string $horarioFim, string $colaboradorNome): bool
+    {
+        $stmt = $this->safePrepare(
+            "SELECT id
+             FROM plantao_especial
+             WHERE data = ?
+               AND horario_inicio = ?
+               AND horario_fim = ?
+               AND TRIM(colaborador_nome) = TRIM(?)
+             LIMIT 1"
+        );
+        $stmt->bind_param('ssss', $dataIso, $horarioInicio, $horarioFim, $colaboradorNome);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+
+        return $row !== null;
+    }
+
     public function listPlantaoEspecial(?string $dataInicio = null, ?string $dataFim = null): array
     {
         $sql = "SELECT

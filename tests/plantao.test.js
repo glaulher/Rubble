@@ -416,4 +416,56 @@ describe('Plantão & Controle de H.E. / Sobreaviso (#/plantao)', () => {
       globalThis.fetch = originalFetch;
     }
   });
+
+  it('parseEscalaImportText parses both pasted user blocks (Clima, Especial, Chiller) including year rollover', async () => {
+    const mod = await import(plantaoUiJsPath + '?t=' + (Date.now() + 3));
+    expect(typeof mod.parseEscalaImportText).toBe('function');
+
+    const block1 = 'Escala ClimaPeríodoDatasColaboradoresContato EquipeSegunda - Segunda23/11/2026 a 30/11/2026José Agnaldo / Vinícius11 99429-9597Segunda - Segunda30/11/2026 a 07/12/2026Alexandre Donato / Flavio Alves21 96897-4665Segunda - Segunda07/12/2026 a 14/12/2026Pablo / Guilherme11 96605-3454Segunda - Segunda14/12/2026 a 21/12/2026Mauro Batista / Landim21 99600-1741Segunda - Segunda21/12/2026 a 28/12/2026Raphael / Jonas11 93932-5917Segunda - Segunda28/12/2026 a 04/01/2027José Agnaldo / Vinícius11 99429-9597   Plantão EspecialDataHorárioColaborador24/1217:49h - 23:59hRaphael25/1200:01h - 23:59hRaphael31/1217:49h - 23:59hPablo01/0101:01h - 23:59hPablo   Escala ChillerPeríodoDatasColaboradoresContato EquipeSexta - Segunda27/11/2026 a 30/11/2026Leander / Roberto11 97615-7803Segunda - Segunda30/11/2026 a 07/12/2026Claudio / Carlos11 99428-8572Segunda - Segunda07/12/2026 a 14/12/2026Mauro Oliveira / Wesley11 99443-9096Segunda - Segunda14/12/2026 a 21/12/2026Claudio / Carlos11 99428-8572Segunda - Segunda21/12/2026 a 28/12/2026Mauro Oliveira / Wesley11 99443-9096Segunda - Segunda28/12/2026 a 04/01/2027Leander / Roberto11 97615-7803';
+    const parsed1 = mod.parseEscalaImportText(block1, 2026);
+
+    expect(parsed1.clima).toHaveLength(6);
+    expect(parsed1.clima[0]).toEqual({
+      tipo: 'clima',
+      periodo_label: 'Segunda - Segunda',
+      data_inicio: '2026-11-23',
+      data_fim: '2026-11-30',
+      colaboradores_texto: 'José Agnaldo / Vinícius',
+      contato_equipe: '11 99429-9597',
+    });
+    expect(parsed1.clima[5].data_fim).toBe('2027-01-04');
+
+    expect(parsed1.especial).toHaveLength(4);
+    expect(parsed1.especial[0]).toEqual({
+      data: '2026-12-24',
+      horario_inicio: '17:49',
+      horario_fim: '23:59',
+      colaborador_nome: 'Raphael',
+    });
+    expect(parsed1.especial[3]).toEqual({
+      data: '2027-01-01',
+      horario_inicio: '01:01',
+      horario_fim: '23:59',
+      colaborador_nome: 'Pablo',
+    });
+
+    expect(parsed1.chiller).toHaveLength(6);
+    expect(parsed1.chiller[0].data_inicio).toBe('2026-11-27');
+    expect(parsed1.chiller[0].colaboradores_texto).toBe('Leander / Roberto');
+
+    const block2 = 'Escala ClimaPeríodoDatasColaboradoresContato EquipeSemana Seg/Seg26/10/2026 a 01/11/2026José Agnaldo / Vinícius11 99429-9597Semana Seg/Seg02/11/2026 a 08/11/2026Alexandre Donato / Flavio Alves21 96897-4665Semana Seg/Seg09/11/2026 a 15/11/2026Pablo / Guilherme11 96605-3454Semana Seg/Seg16/11/2026 a 22/11/2026Raphael / Jonas11 93932-5917Semana Seg/Seg23/11/2026 a 29/11/2026José Agnaldo / Vinícius11 99429-9597   Escala ChillerPeríodoDatasColaboradoresContato EquipeSemana Sex/Sex30/10/2026 a 05/11/2026Mauro Oliveira / Kaue11 99443-9096Semana Sex/Sex06/11/2026 a 12/11/2026Leander / Sidnei11 97615-7803Semana Sex/Sex13/11/2026 a 19/11/2026Claudio / Carlos11 99428-8572Semana Sex/Sex20/11/2026 a 26/11/2026Mauro Oliveira / Kaue11 99443-9096Semana Sex/Sex27/11/2026 a 03/12/2026Leander / Sidnei11 97615-7803';
+    const parsed2 = mod.parseEscalaImportText(block2, 2026);
+    expect(parsed2.clima).toHaveLength(5);
+    expect(parsed2.clima[0].periodo_label).toBe('Semana Seg/Seg');
+    expect(parsed2.chiller).toHaveLength(5);
+    expect(parsed2.chiller[0].periodo_label).toBe('Semana Sex/Sex');
+    expect(parsed2.especial).toHaveLength(0);
+
+    // Também verifica presença do modal e botão de importar na view
+    const view = fs.readFileSync(viewHtmlPath, 'utf-8');
+    expect(view).toContain('id="btnImportarEscala"');
+    expect(view).toContain('id="modalImportarEscala"');
+    expect(view).toContain('id="importEscalaTexto"');
+    expect(view).toContain('id="importEscalaFile"');
+  });
 });

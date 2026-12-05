@@ -226,5 +226,10 @@ class PlantaoRepositoryTest extends TestCase
         $foundEspecial = array_values(array_filter($especiais, fn (array $e): bool => (int) $e['id'] === $especialId));
         $this->assertCount(1, $foundEspecial);
         $this->assertSame('2026-12-24', $foundEspecial[0]['data']);
+
+        $this->assertTrue($this->plantaoRepo->findEscalaDuplicate('clima', '2026-11-23', '2026-11-30', 'Plantonista ' . $suffix));
+        $this->assertFalse($this->plantaoRepo->findEscalaDuplicate('chiller', '2026-11-23', '2026-11-30', 'Plantonista ' . $suffix));
+        $this->assertTrue($this->plantaoRepo->findPlantaoEspecialDuplicate('2026-12-24', '17:49:00', '23:59:00', 'Plantonista ' . $suffix));
+        $this->assertFalse($this->plantaoRepo->findPlantaoEspecialDuplicate('2026-12-25', '17:49:00', '23:59:00', 'Plantonista ' . $suffix));
     }
 }

@@ -304,4 +304,130 @@ class PlantaoServiceTest extends TestCase
 
         $this->assertSame(15, $id);
     }
+
+    public function testMatchColaboradorIdsFromTextMatchesAccentsCaseAndDistinguishesSimilarNames(): void
+    {
+        $service = new PlantaoService($this->createMockRepo());
+        $colaboradores = [
+            ['id' => 1, 'nome' => 'JOSE AGNALDO DA SILVA'],
+            ['id' => 2, 'nome' => 'VINICIUS PEREIRA'],
+            ['id' => 3, 'nome' => 'MAURO OLIVEIRA'],
+            ['id' => 4, 'nome' => 'MAURO BATISTA SANTOS'],
+            ['id' => 5, 'nome' => 'FABIO LANDIM'],
+            ['id' => 6, 'nome' => 'RAPHAEL COSTA'],
+        ];
+
+        $this->assertSame([1, 2], $service->matchColaboradorIdsFromText('José Agnaldo / Vinícius', $colaboradores));
+        $this->assertSame([4, 5], $service->matchColaboradorIdsFromText('Mauro Batista / Landim', $colaboradores));
+        $this->assertSame([3], $service->matchColaboradorIdsFromText('Mauro Oliveira', $colaboradores));
+        $this->assertSame([6], $service->matchColaboradorIdsFromText('Raphael', $colaboradores));
+    }
+
+    public function testGetControleResolvesUnlinkedEscalaAndEspecialByNameRetroactively(): void
+    {
+        $repo = $this->createMockRepo();
+
+        $repo->method('listControleByCompetencia')->willReturn([
+            [
+                'colaborador_id' => 1,
+                'matricula' => '101',
+                'nome' => 'JOSE AGNALDO DA SILVA',
+                'cc' => '3010',
+                'cc_cadastro' => '3010',
+                'cc_lancamento' => null,
+                'funcao' => 'Técnico',
+                'turno' => 'Comercial',
+                'he_calculada_min' => 0,
+                'total_horas_manual_min' => null,
+                'total_sobreaviso_manual_min' => null,
+                'carry_over_sobreaviso' => 0,
+                'carry_over_sobreaviso_min' => 0,
+                'carry_over_he' => 0,
+                'carry_over_he_min' => 0,
+                'prev_carry_over_sobreaviso' => 0,
+                'prev_carry_over_sobreaviso_min' => 0,
+                'prev_carry_over_he' => 0,
+                'prev_carry_over_he_min' => 0,
+                'lancado' => 0,
+            ],
+        ]);
+        $repo->method('listSobreavisoAnotacaoDias')->willReturn([]);
+        $repo->method('listEscalasColaboradoresInRange')->willReturn([]);
+        $repo->method('listEscalas')->willReturn([
+            [
+                'id' => 77,
+                'tipo' => 'clima',
+                'data_inicio' => '2026-11-23', // Segunda (16:00)
+                'data_fim' => '2026-11-23',
+                'colaboradores_texto' => 'José Agnaldo / Vinícius',
+                'colaborador_ids' => [], // Sem vínculo manual marcado!
+            ],
+        ]);
+        $repo->method('listPlantaoEspecialColaboradoresInRange')->willReturn([]);
+        $repo->method('listPlantaoEspecial')->willReturn([]);
+        $repo->method('listHePorDiaInRange')->willReturn([]);
+        $repo->method('listCentrosDeCustoOptions')->willReturn(['3010']);
+
+        $service = new PlantaoService($repo);
+        $result = $service->getControle('2026-12', []);
+
+        $this->assertSame(960, $result['dados'][0]['sobreaviso_calculado_min']);
+        $this->assertSame('16:00', $result['dados'][0]['sobreaviso_calculado_fmt']);
+    }
+
+    public function testImportEscalasBatchAutoLinksAndSkipsDuplicates(): void
+    {
+        $repo = $this->createMockRepo();
+        $repo->method('listColaboradoresOptions')->willReturn([
+            ['id' => 1, 'nome' => 'JOSE AGNALDO'],
+            ['id' => 2, 'nome' => 'VINICIUS SANTOS'],
+            ['id' => 6, 'nome' => 'RAPHAEL'],
+        ]);
+        $repo->method('findEscalaDuplicate')->willReturnOnConsecutiveCalls(false, true);
+        $repo->method('findPlantaoEspecialDuplicate')->willReturn(false);
+
+        $repo->expects($this->once())
+            ->method('saveEscala')
+            ->with($this->anything(), [1, 2])
+            ->willReturn(100);
+        $repo->expects($this->once())
+            ->method('savePlantaoEspecial')
+            ->with($this->callback(fn (array $d): bool => $d['colaborador_id'] === 6))
+            ->willReturn(200);
+
+        $service = new PlantaoService($repo);
+        $res = $service->importEscalasBatch([
+            'clima' => [
+                [
+                    'tipo' => 'clima',
+                    'periodo_label' => 'Segunda - Segunda',
+                    'data_inicio' => '2026-11-23',
+                    'data_fim' => '2026-11-30',
+                    'colaboradores_texto' => 'José Agnaldo / Vinícius',
+                    'contato_equipe' => '11 99429-9597',
+                ],
+                [
+                    'tipo' => 'clima',
+                    'periodo_label' => 'Segunda - Segunda',
+                    'data_inicio' => '2026-11-30',
+                    'data_fim' => '2026-12-07',
+                    'colaboradores_texto' => 'Duplicada',
+                    'contato_equipe' => '11 99999-9999',
+                ],
+            ],
+            'especial' => [
+                [
+                    'data' => '2026-12-24',
+                    'horario_inicio' => '17:49',
+                    'horario_fim' => '23:59',
+                    'colaborador_nome' => 'Raphael',
+                ],
+            ],
+            'chiller' => [],
+        ], 1);
+
+        $this->assertSame(1, $res['escalas_inseridas']);
+        $this->assertSame(1, $res['escalas_ignoradas']);
+        $this->assertSame(1, $res['especiais_inseridos']);
+    }
 }

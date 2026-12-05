@@ -666,6 +666,8 @@ $router->addRoute('plantao', 'GET', function () {
         $controller->saveEscala(null, $auth->getUser());
     } elseif ($action === 'especial') {
         $controller->saveEspecial(null, $auth->getUser());
+    } elseif ($action === 'importar-escalas') {
+        $controller->importEscalas(null, $auth->getUser());
     } else {
         \App\Api\Helpers\Response::error('Ação não encontrada', 404);
     }
