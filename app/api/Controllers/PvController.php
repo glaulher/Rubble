@@ -605,6 +605,8 @@ class PvController
                 'id' => (int) $pv['id'],
                 'numero_pv' => $pv['numero_pv'] ?? '',
                 'local' => $pv['local'] ?? '',
+                'equipamento_id' => isset($pv['equipamento_id']) ? (int) $pv['equipamento_id'] : null,
+                'equipamento' => $pv['equipamento'] ?? '',
                 'uf' => $pv['uf'] ?? '',
                 'localidade' => $pv['localidade'] ?? '',
                 'local_do_endereco' => $pv['local_do_endereco'] ?? '',

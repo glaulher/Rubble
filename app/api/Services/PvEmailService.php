@@ -14,16 +14,12 @@ class PvEmailService
         $envKey = $uf === 'ES' ? 'PV_EMAILS_ES' : 'PV_EMAILS_RJ';
 
         $displayLocation = $local ?: $pv['local'];
-        $displayAddress = $pv['local_do_endereco'] ?? $pv['local'];
+        $displayAddress = !empty($pv['local_do_endereco']) ? $pv['local_do_endereco'] : ($local ?: $pv['local']);
 
         $osNumbers = array_map(fn(array $r) => $r['os'], $pv['tickets'] ?? []);
         $osStr = implode(', ', $osNumbers);
 
-        $subjects = [
-            'materiais' => "PV: {$pv['numero_pv']} - {$displayLocation} - Aquisição de Materiais - {$displayAddress} - {$osStr}",
-            'servicos' => "PV: {$pv['numero_pv']} - {$displayLocation} - Execução de serviços - {$displayAddress} - {$osStr}",
-            'contratacao' => "PV: {$pv['numero_pv']} - {$displayLocation} - Contratação de Serviços - {$displayAddress} - {$osStr}",
-        ];
+        $subjects = $this->buildSubjectTemplates("PV: {$pv['numero_pv']}", $displayLocation, $displayAddress, $osStr);
 
         if (!isset($subjects[$subjectKey])) {
             return ['success' => false, 'message' => 'Assunto inválido'];
@@ -46,6 +42,49 @@ class PvEmailService
         return self::configureMailer($pdfPaths, $reportPaths, $orcamentoPaths, $subjects[$subjectKey], $body, $envKey);
     }
 
+    public function buildBatchSubject(array $pvs, string $subjectKey, ?string $local = null): ?string
+    {
+        if (empty($pvs)) {
+            return null;
+        }
+
+        $firstPv = $pvs[0];
+        $displayLocation = ($local !== null && $local !== '') ? $local : ($firstPv['local'] ?? '');
+        $displayAddress = !empty($firstPv['local_do_endereco'])
+            ? $firstPv['local_do_endereco']
+            : (($local !== null && $local !== '') ? $local : ($firstPv['local'] ?? ''));
+
+        $osStr = implode(', ', $this->extractBatchOsNumbers($pvs));
+        $allPvNums = implode(', ', array_map(fn($p) => $p['numero_pv'] ?? '-', $pvs));
+
+        $subjects = $this->buildSubjectTemplates("PVs: {$allPvNums}", $displayLocation, $displayAddress, $osStr);
+        return $subjects[$subjectKey] ?? null;
+    }
+
+    private function buildSubjectTemplates(string $prefix, string $displayLocation, string $displayAddress, string $osStr): array
+    {
+        return [
+            'materiais' => "{$prefix} - {$displayLocation} - Aquisição de Materiais - {$displayAddress} - {$osStr}",
+            'servicos' => "{$prefix} - {$displayLocation} - Execução de serviços - {$displayAddress} - {$osStr}",
+            'contratacao' => "{$prefix} - {$displayLocation} - Contratação de Serviços - {$displayAddress} - {$osStr}",
+        ];
+    }
+
+    private function extractBatchOsNumbers(array $pvs): array
+    {
+        $allOsNumbers = [];
+        foreach ($pvs as $pv) {
+            $osVal = $pv['os'] ?? '';
+            if (!is_string($osVal) || $osVal === '') {
+                continue;
+            }
+            $parts = array_map('trim', explode(',', $osVal));
+            array_push($allOsNumbers, ...$parts);
+        }
+
+        return array_values(array_unique(array_filter($allOsNumbers)));
+    }
+
     public function sendBatch(array $pvs, array $items, string $subjectKey, ?string $uf = null, ?string $local = null): array
     {
         if (empty($pvs)) {
@@ -56,29 +95,12 @@ class PvEmailService
         $uf = $uf ?? $firstPv['uf'] ?? '';
         $envKey = $uf === 'ES' ? 'PV_EMAILS_ES' : 'PV_EMAILS_RJ';
 
-        $displayLocation = $local ?: $firstPv['local'];
-        $displayAddress = $firstPv['local_do_endereco'] ?? $firstPv['local'];
-
-        $allOsNumbers = [];
-        foreach ($pvs as $pv) {
-            $osVal = $pv['os'] ?? '';
-            if (!is_string($osVal) || $osVal === '') continue;
-            $parts = array_map('trim', explode(',', $osVal));
-            array_push($allOsNumbers, ...$parts);
-        }
-        $allOsNumbers = array_values(array_unique(array_filter($allOsNumbers)));
-        $osStr = implode(', ', $allOsNumbers);
-        $allPvNums = implode(', ', array_map(fn($p) => $p['numero_pv'] ?? '-', $pvs));
-
-        $subjects = [
-            'materiais' => "PVs: {$allPvNums} - {$displayLocation} - Aquisição de Materiais - {$displayAddress} - {$osStr}",
-            'servicos' => "PVs: {$allPvNums} - {$displayLocation} - Execução de serviços - {$displayAddress} - {$osStr}",
-            'contratacao' => "PVs: {$allPvNums} - {$displayLocation} - Contratação de Serviços - {$displayAddress} - {$osStr}",
-        ];
-
-        if (!isset($subjects[$subjectKey])) {
+        $subject = $this->buildBatchSubject($pvs, $subjectKey, $local);
+        if ($subject === null) {
             return ['success' => false, 'message' => 'Assunto inválido'];
         }
+
+        $allOsNumbers = $this->extractBatchOsNumbers($pvs);
         if (empty($allOsNumbers)) {
             return ['success' => false, 'message' => 'Nenhuma PV possui número de OS'];
         }
@@ -94,7 +116,7 @@ class PvEmailService
         $orcamentoPaths = self::resolveOrcamentoPaths($items);
 
         $body = $this->buildBatchBody($pvs, $subjectKey, $uf);
-        return self::configureMailer($pdfPaths, $reportPaths, $orcamentoPaths, $subjects[$subjectKey], $body, $envKey);
+        return self::configureMailer($pdfPaths, $reportPaths, $orcamentoPaths, $subject, $body, $envKey);
     }
 
     public function buildBatchBody(array $pvs, string $subjectKey, string $uf = ''): string

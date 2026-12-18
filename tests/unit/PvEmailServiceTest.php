@@ -310,4 +310,55 @@ class PvEmailServiceTest extends TestCase
         $this->assertStringContainsString('Total Geral', $html);
         $this->assertStringContainsString('R$ 2.400,00', $html);
     }
+
+    // --- buildBatchSubject ---
+
+    public function testBuildBatchSubjectUsesEditedLocalWhenAddressMissingForFornecimento(): void
+    {
+        $pvs = [
+            [
+                'id' => 61,
+                'numero_pv' => '260061',
+                'local' => 'Fornecimento',
+                'local_do_endereco' => null,
+                'os' => 'OS-61',
+            ],
+            [
+                'id' => 62,
+                'numero_pv' => '260062',
+                'local' => 'Fornecimento',
+                'local_do_endereco' => null,
+                'os' => 'OS-62',
+            ],
+        ];
+
+        $service = new PvEmailService();
+        $subject = $service->buildBatchSubject($pvs, 'materiais', 'Hospital ABC');
+
+        $this->assertSame(
+            'PVs: 260061, 260062 - Hospital ABC - Aquisição de Materiais - Hospital ABC - OS-61, OS-62',
+            $subject
+        );
+    }
+
+    public function testBuildBatchSubjectKeepsSiteAddressWhenLocalDoEnderecoPresent(): void
+    {
+        $pvs = [
+            [
+                'id' => 10,
+                'numero_pv' => '260010',
+                'local' => 'Site Alpha',
+                'local_do_endereco' => 'Av. Brasil, 500',
+                'os' => 'OS-10',
+            ],
+        ];
+
+        $service = new PvEmailService();
+        $subject = $service->buildBatchSubject($pvs, 'servicos', 'Site Alpha');
+
+        $this->assertSame(
+            'PVs: 260010 - Site Alpha - Execução de serviços - Av. Brasil, 500 - OS-10',
+            $subject
+        );
+    }
 }

@@ -419,4 +419,94 @@ describe('PV email send -> immediate list refresh', () => {
     expect(batchRequests[0].uf).toBe('ES');
     expect(batchRequests[0].ids).toEqual([51, 52]);
   });
+
+  it('allows editing local for Fornecimento PVs in batch mode and updates subject and payload', async () => {
+    const routerListSpec = extractImportSpec(routerSource, 'pv/list\\.js');
+    const listVersion = getQueryVersion(routerListSpec);
+    const listSuffix = listVersion ? `?v=${listVersion}` : '';
+
+    const modalEmailSpec = extractImportSpec(listSource, 'modal-email\\.js');
+    const modalEmailVersion = getQueryVersion(modalEmailSpec);
+    const modalEmailSuffix = modalEmailVersion ? `?v=${modalEmailVersion}` : '';
+
+    const { initPv } = await import(`../public/js/pv/list.js${listSuffix}`);
+    const { openPvEmailModal, sendPvEmail } = await import(`../public/js/pv/modal-email.js${modalEmailSuffix}`);
+
+    const fornecimentoPvs = [
+      {
+        id: 61,
+        numero_pv: '260061',
+        data: '2026-12-17',
+        os: 'OS-61',
+        local: 'Fornecimento',
+        equipamento: 'Fornecimento',
+        equipamento_id: 229,
+        worst_status: 'Aguardando envio',
+        ultimo_assunto_email: null,
+        itens_count: 1,
+        valor_total: 400,
+        uf: null,
+      },
+      {
+        id: 62,
+        numero_pv: '260062',
+        data: '2026-12-17',
+        os: 'OS-62',
+        local: 'Fornecimento',
+        equipamento: 'Fornecimento',
+        equipamento_id: 229,
+        worst_status: 'Aguardando envio',
+        ultimo_assunto_email: null,
+        itens_count: 1,
+        valor_total: 600,
+        uf: null,
+      },
+    ];
+
+    let batchRequests = [];
+    globalThis.fetch = async (url, options = {}) => {
+      if (url.includes('action=send-batch-email')) {
+        batchRequests.push(JSON.parse(options.body));
+        return {
+          ok: true,
+          json: async () => ({ success: true, message: 'E-mail enviado com sucesso' }),
+        };
+      }
+      if (url.startsWith('/app/api/index.php?route=pv&limit=')) {
+        return {
+          ok: true,
+          json: async () => ({
+            success: true,
+            data: fornecimentoPvs,
+            total: fornecimentoPvs.length,
+            total_valor: 1000,
+          }),
+        };
+      }
+      return { ok: true, json: async () => ({ success: true, data: [] }) };
+    };
+
+    initPv();
+    await new Promise((r) => setTimeout(r, 20));
+
+    openPvEmailModal({ batch: true, pvs: fornecimentoPvs, ids: [61, 62] });
+
+    const localGroup = document.getElementById('pvEmailLocalGroup');
+    const localInput = document.getElementById('pvEmailLocal');
+    expect(localGroup.classList.contains('hidden')).toBe(false);
+
+    localInput.value = 'Hospital ABC';
+    localInput.dispatchEvent(new Event('input'));
+
+    expect(document.getElementById('subjectMateriais').textContent).toContain('Hospital ABC');
+    expect(document.getElementById('subjectMateriais').textContent).not.toContain('Fornecimento');
+
+    document.querySelector('input[name="pvSubject"][value="materiais"]').checked = true;
+    document.querySelector('input[name="pvUf"][value="RJ"]').checked = true;
+    await sendPvEmail();
+
+    expect(batchRequests.length).toBe(1);
+    expect(batchRequests[0].local).toBe('Hospital ABC');
+    expect(batchRequests[0].uf).toBe('RJ');
+  });
 });

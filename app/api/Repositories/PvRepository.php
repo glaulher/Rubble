@@ -811,7 +811,7 @@ class PvRepository extends BaseRepository
         $types = str_repeat('i', count($ids));
 
         $sql = "
-            SELECT pv.id, pv.numero_pv, pv.local, en.uf, en.local_do_endereco,
+            SELECT pv.id, pv.numero_pv, pv.local, pv.equipamento_id, e.equipamento, e.localidade, en.uf, en.local_do_endereco,
                    (SELECT GROUP_CONCAT(r.os ORDER BY r.id SEPARATOR ', ')
                     FROM pv_os po JOIN registros r ON r.id = po.registro_id WHERE po.pv_id = pv.id) as `os`
             FROM pv

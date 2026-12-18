@@ -1,5 +1,5 @@
 import { showToast, showModal, hideModal } from '/public/js/core/dom.js';
-import { resetPvState } from './list.js?v=4';
+import { resetPvState } from './list.js?v=5';
 
 export function openPvEmailModal(options) {
   const isBatch = options && options.batch;
@@ -30,7 +30,9 @@ export function openPvEmailModal(options) {
 
   const localGroup = document.getElementById('pvEmailLocalGroup');
   const localInput = document.getElementById('pvEmailLocal');
-  const isFornecimento = isBatch ? false : (firstPv.equipamento_id == 229);
+  const isPvFornecimento = (p) =>
+    Boolean(p && (p.equipamento_id == 229 || String(p.equipamento || '').toLowerCase() === 'fornecimento'));
+  const isFornecimento = isBatch ? pvs.some(isPvFornecimento) : isPvFornecimento(firstPv);
   const displayLocal = isFornecimento ? '' : (firstPv.local || '');
   const displayAddress = firstPv.local_do_endereco || firstPv.local || '';
 
@@ -67,13 +69,17 @@ export function openPvEmailModal(options) {
     document.querySelectorAll('input[name="pvUf"]').forEach((r) => (r.checked = false));
   }
 
-  localInput.oninput = function () {
-    const val = this.value.trim() || firstPv.local || '';
+  if (localInput._pvEmailInputHandler) {
+    localInput.removeEventListener('input', localInput._pvEmailInputHandler);
+  }
+  localInput._pvEmailInputHandler = function () {
+    const val = localInput.value.trim() || firstPv.local || '';
     subjects = buildSubject(val);
     document.getElementById('subjectMateriais').textContent = subjects.materiais;
     document.getElementById('subjectServicos').textContent = subjects.servicos;
     document.getElementById('subjectContratacao').textContent = subjects.contratacao;
   };
+  localInput.addEventListener('input', localInput._pvEmailInputHandler);
 
   if (isBatch) {
     pvEmailPvId = null;
