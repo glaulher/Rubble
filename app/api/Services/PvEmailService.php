@@ -97,28 +97,27 @@ class PvEmailService
         return self::configureMailer($pdfPaths, $reportPaths, $orcamentoPaths, $subjects[$subjectKey], $body, $envKey);
     }
 
-    private function buildBatchBody(array $pvs, string $subjectKey, string $uf = ''): string
+    public function buildBatchBody(array $pvs, string $subjectKey, string $uf = ''): string
     {
-        $e = fn(?string $v): string => htmlspecialchars($v ?? '', ENT_QUOTES, 'UTF-8');
-
-        $responsavelEnvKey = $uf === 'ES' ? 'RESPONSAVEL_ES' : 'RESPONSAVEL_RJ';
-        $responsavel = Env::get($responsavelEnvKey, '');
-        $saudacao = $responsavel !== '' ? "Olá, {$responsavel} e equipe," : 'Olá, pessoal,';
-
-        if ($subjectKey === 'servicos') {
-            $intro = "Solicitamos, por favor, a aprovação para o faturamento dos itens tabelados abaixo.";
-            $closing = 'Ficamos no aguardo do retorno';
-        } else {
-            $intro = "Solicitamos, por gentileza, a análise dos materiais relacionados na tabela abaixo, necessários para darmos continuidade ao reparo da(s) máquina(s).";
-            $closing = 'Ficamos no aguardo do retorno para seguimento das tratativas.';
-        }
+        $saudacao = $this->buildGreeting($uf);
+        [$intro, $closing] = $this->buildBatchMessages($subjectKey);
 
         $tablesHtml = '';
+        $pvSummaries = [];
         foreach ($pvs as $pv) {
             $pvItems = $pv['itens'] ?? [];
-            if (empty($pvItems)) continue;
+            if (empty($pvItems)) {
+                continue;
+            }
             $tablesHtml .= $this->buildSinglePvTableHtml($pv, $pvItems);
+            $pvSummaries[] = [
+                'numero_pv' => (string) ($pv['numero_pv'] ?? '-'),
+                'equipment' => $this->formatEquipmentSummary($pv),
+                'subtotal' => $this->sumItemsTotal($pvItems),
+            ];
         }
+
+        $summaryHtml = count($pvSummaries) > 1 ? $this->buildBatchSummaryHtml($pvSummaries) : '';
 
         return "
             <div style='font-family:Arial,sans-serif;padding:20px;max-width:800px;'>
@@ -126,7 +125,111 @@ class PvEmailService
                 <p>{$intro}</p>
                 <p>{$closing}</p>
                 {$tablesHtml}
+                {$summaryHtml}
                 <p style='margin-top:24px;color:#64748b;font-size:12px;'>E-mail automático do sistema Rubble.</p>
+            </div>
+        ";
+    }
+
+    private function buildGreeting(string $uf): string
+    {
+        $responsavelEnvKey = $uf === 'ES' ? 'RESPONSAVEL_ES' : 'RESPONSAVEL_RJ';
+        $responsavel = Env::get($responsavelEnvKey, '');
+
+        return $responsavel !== '' ? "Olá, {$responsavel} e equipe," : 'Olá, pessoal,';
+    }
+
+    private function buildBatchMessages(string $subjectKey): array
+    {
+        if ($subjectKey === 'servicos') {
+            return [
+                'Solicitamos, por favor, a aprovação para o faturamento dos itens tabelados abaixo.',
+                'Ficamos no aguardo do retorno',
+            ];
+        }
+
+        return [
+            'Solicitamos, por gentileza, a análise dos materiais relacionados na tabela abaixo, necessários para darmos continuidade ao reparo da(s) máquina(s).',
+            'Ficamos no aguardo do retorno para seguimento das tratativas.',
+        ];
+    }
+
+    private function sumItemsTotal(array $items): float
+    {
+        return array_sum(array_map(fn($i) => (float) ($i['valor_total'] ?? 0), $items));
+    }
+
+    private function formatLpuLabel(string $lpuOrigin): string
+    {
+        if ($lpuOrigin === '') {
+            return 'FLPU';
+        }
+
+        $label = str_replace('lpu_', '', $lpuOrigin);
+        $label = str_replace('_', ' ', $label);
+
+        return ucwords($label);
+    }
+
+    private function formatEquipmentSummary(array $pv): string
+    {
+        $equipamento = trim((string) ($pv['equipamento'] ?? ''));
+        if ($equipamento === '') {
+            return '';
+        }
+
+        if (!empty($pv['capacidade'])) {
+            return $equipamento . ' - ' . number_format((float) $pv['capacidade'], 0, ',', '.') . ' TR';
+        }
+
+        return $equipamento;
+    }
+
+    private function buildBatchSummaryHtml(array $pvSummaries): string
+    {
+        $e = fn(?string $v): string => htmlspecialchars($v ?? '', ENT_QUOTES, 'UTF-8');
+
+        $rowsHtml = '';
+        $grandTotal = 0.0;
+
+        foreach ($pvSummaries as $summary) {
+            $grandTotal += $summary['subtotal'];
+            $pvNum = $e($summary['numero_pv']);
+            $equip = $e($summary['equipment'] !== '' ? $summary['equipment'] : '-');
+            $formattedSubtotal = number_format($summary['subtotal'], 2, ',', '.');
+
+            $rowsHtml .= "
+                <tr>
+                    <td style='padding:8px;border:1px solid #ddd;font-weight:bold;'>PV {$pvNum}</td>
+                    <td style='padding:8px;border:1px solid #ddd;'>{$equip}</td>
+                    <td style='padding:8px;border:1px solid #ddd;text-align:right;font-weight:bold;'>R$ {$formattedSubtotal}</td>
+                </tr>
+            ";
+        }
+
+        $formattedGrandTotal = number_format($grandTotal, 2, ',', '.');
+
+        return "
+            <div style='margin-top:24px;border-top:2px solid #cbd5e1;padding-top:16px;'>
+                <h3 style='font-size:14px;font-weight:bold;color:#1e293b;margin-bottom:8px;'>Resumo por PV</h3>
+                <table cellpadding='0' cellspacing='0' border='0' style='border-collapse:collapse;width:100%;'>
+                    <thead>
+                        <tr style='background-color:#f1f5f9;'>
+                            <th style='padding:10px;border:1px solid #ddd;text-align:left;font-size:12px;'>PV</th>
+                            <th style='padding:10px;border:1px solid #ddd;text-align:left;font-size:12px;'>Equipamento</th>
+                            <th style='padding:10px;border:1px solid #ddd;text-align:right;font-size:12px;'>Valor Total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {$rowsHtml}
+                    </tbody>
+                    <tfoot>
+                        <tr style='background-color:#f8fafc;'>
+                            <td colspan='2' style='padding:10px;border:1px solid #ddd;text-align:right;font-weight:bold;'>Total Geral</td>
+                            <td style='padding:10px;border:1px solid #ddd;text-align:right;font-weight:bold;'>R$ {$formattedGrandTotal}</td>
+                        </tr>
+                    </tfoot>
+                </table>
             </div>
         ";
     }
@@ -137,24 +240,38 @@ class PvEmailService
 
         $pvNum = $e($pv['numero_pv'] ?? '-');
         $local = $e($pv['local'] ?? '');
-        $equipamento = $e($pv['equipamento'] ?? '');
-        $capacidade = !empty($pv['capacidade']) ? number_format((float) $pv['capacidade'], 0, ',', '.') . ' TR' : '';
+        $equipSummary = $this->formatEquipmentSummary($pv);
+        $equipInfo = $equipSummary !== '' ? ' - ' . $e($equipSummary) : '';
 
-        $equipInfo = '';
-        if ($equipamento !== '') {
-            $equipInfo = ' - ' . $equipamento;
-            if ($capacidade !== '') {
-                $equipInfo .= ' - ' . $capacidade;
-            }
-        }
+        $memorialHtml = $this->buildMemorialHtml($items, 'margin-top:16px;margin-bottom:12px;');
+        $proposalTableHtml = $this->buildProposalTableHtml($items, "Total PV {$pvNum}", false);
+
+        return "
+            <div style='margin-top:24px;border-top:2px solid #cbd5e1;padding-top:16px;'>
+                <h2 style='font-size:15px;font-weight:bold;color:#1e293b;margin-bottom:2px;'>PV {$pvNum}{$equipInfo}</h2>
+                <p style='font-size:12px;color:#64748b;margin-bottom:12px;'>{$local}</p>
+                {$memorialHtml}
+                {$proposalTableHtml}
+            </div>
+        ";
+    }
+
+    private function buildProposalTableHtml(array $items, string $footerLabel, bool $showPvColumn = false): string
+    {
+        $e = fn(?string $v): string => htmlspecialchars($v ?? '', ENT_QUOTES, 'UTF-8');
 
         $hasLaudo = false;
         $hasFlpu = false;
         foreach ($items as $item) {
-            if (!empty($item['laudo']) && $item['laudo'] !== 'N/A') $hasLaudo = true;
-            if (($item['fatura'] ?? '') === 'flpu') $hasFlpu = true;
+            if (!empty($item['laudo']) && $item['laudo'] !== 'N/A') {
+                $hasLaudo = true;
+            }
+            if (($item['fatura'] ?? '') === 'flpu') {
+                $hasFlpu = true;
+            }
         }
 
+        $pvTh = $showPvColumn ? "<th style='padding:10px;border:1px solid #ddd;text-align:left;font-size:12px;'>PV</th>" : '';
         $flpuTh = $hasFlpu
             ? "<th style='padding:10px;border:1px solid #ddd;text-align:right;font-size:12px;'>Valor s/ BDI</th><th style='padding:10px;border:1px solid #ddd;text-align:right;font-size:12px;'>BDI (%)</th>"
             : '';
@@ -162,32 +279,26 @@ class PvEmailService
 
         $rowsHtml = '';
         foreach ($items as $item) {
-            $lpuOrigin = $item['lpu_origem'] ?? '';
-            $lpuLabel = '';
-            if ($lpuOrigin) {
-                $lpuLabel = str_replace('lpu_', '', $lpuOrigin);
-                $lpuLabel = str_replace('_', ' ', $lpuLabel);
-                $lpuLabel = ucwords($lpuLabel);
-            } else {
-                $lpuLabel = 'FLPU';
-            }
-            $itemNumber = $e((string)($item['numero_item'] ?? '-'));
+            $lpuLabel = $this->formatLpuLabel((string) ($item['lpu_origem'] ?? ''));
+            $itemNumber = $e((string) ($item['numero_item'] ?? '-'));
             $lpuDescription = $e($item['descricao_lpu'] ?? '-');
             $description = $e($item['descricao'] ?? '-');
             $value = isset($item['valor']) ? number_format((float) $item['valor'], 2, ',', '.') : '-';
             $flpuSource = $item['valor_flpu'] ?? $item['valor'] ?? null;
             $flpuValue = $flpuSource !== null ? number_format((float) $flpuSource, 2, ',', '.') : '-';
-            $qty = $e((string)($item['quantidade'] ?? '-'));
+            $qty = $e((string) ($item['quantidade'] ?? '-'));
             $bdi = isset($item['bdi']) ? $item['bdi'] . '%' : '-';
             $totalValue = isset($item['valor_total']) ? number_format((float) $item['valor_total'], 2, ',', '.') : '-';
             $reportItem = $e($item['laudo'] ?? '');
 
-            $reportCell = $hasLaudo ? "<td style='padding:8px;border:1px solid #ddd;text-align:center;'>{$reportItem}</td>" : '';
+            $pvCell = $showPvColumn ? "<td style='padding:8px;border:1px solid #ddd;'>{$e($item['numero_pv'] ?? '-')}</td>" : '';
             $flpuCell1 = $hasFlpu ? "<td style='padding:8px;border:1px solid #ddd;text-align:right;'>R$ {$flpuValue}</td>" : '';
             $flpuCell2 = $hasFlpu ? "<td style='padding:8px;border:1px solid #ddd;text-align:right;'>{$bdi}</td>" : '';
+            $reportCell = $hasLaudo ? "<td style='padding:8px;border:1px solid #ddd;text-align:center;'>{$reportItem}</td>" : '';
 
             $rowsHtml .= "
                 <tr>
+                    {$pvCell}
                     <td style='padding:8px;border:1px solid #ddd;'>{$lpuLabel}</td>
                     <td style='padding:8px;border:1px solid #ddd;'>{$itemNumber}</td>
                     <td style='padding:8px;border:1px solid #ddd;'>{$lpuDescription}</td>
@@ -202,94 +313,93 @@ class PvEmailService
             ";
         }
 
-        $subtotal = array_sum(array_map(fn($i) => (float) ($i['valor_total'] ?? 0), $items));
-        $formattedSubtotal = number_format($subtotal, 2, ',', '.');
+        $formattedTotal = number_format($this->sumItemsTotal($items), 2, ',', '.');
+        $colspan = 6 + ($hasFlpu ? 2 : 0) + ($hasLaudo ? 1 : 0) + ($showPvColumn ? 1 : 0);
 
-        $colspan = 6;
-        if ($hasFlpu) $colspan += 2;
-        if ($hasLaudo) $colspan += 1;
-
-        $memorialHtml = '';
-        $hasFilter = false;
-        foreach ($items as $item) {
-            if (!empty($item['filtro_data'])) { $hasFilter = true; break; }
-        }
-        if ($hasFilter) {
-            $memorialRows = '';
-            foreach ($items as $item) {
-                if (empty($item['filtro_data'])) continue;
-                $fd = json_decode($item['filtro_data'], true);
-                if (!$fd) continue;
-                $itemNum = $e($item['numero_item'] ?? '-');
-                $desc = $e($item['descricao'] ?? '-');
-                $tamanho = $e($fd['tamanho'] ?? '-');
-                $pecas = $e((string) ($fd['qtd_pecas'] ?? 0));
-                $areaPlaca = isset($fd['area_placa']) ? number_format((float)$fd['area_placa'], 4, ',', '.') : '-';
-                $areaTotal = isset($fd['area_plana_total']) ? number_format((float)$fd['area_plana_total'], 4, ',', '.') : '-';
-                $qtdCobrar = $e((string) ($fd['qtd_cobrar'] ?? 0));
-                $memorialRows .= "
-                    <tr>
-                        <td style='padding:8px;border:1px solid #ddd;'>{$itemNum}</td>
-                        <td style='padding:8px;border:1px solid #ddd;'>{$desc}</td>
-                        <td style='padding:8px;border:1px solid #ddd;'>{$tamanho}</td>
-                        <td style='padding:8px;border:1px solid #ddd;text-align:right;'>{$pecas}</td>
-                        <td style='padding:8px;border:1px solid #ddd;text-align:right;'>{$areaPlaca}</td>
-                        <td style='padding:8px;border:1px solid #ddd;text-align:right;'>{$areaTotal}</td>
-                        <td style='padding:8px;border:1px solid #ddd;text-align:right;font-weight:bold;'>{$qtdCobrar}</td>
+        return "
+            <table cellpadding='0' cellspacing='0' border='0' style='border-collapse:collapse;width:100%;'>
+                <thead>
+                    <tr style='background-color:#f1f5f9;'>
+                        {$pvTh}
+                        <th style='padding:10px;border:1px solid #ddd;text-align:left;font-size:12px;'>LPU Origem</th>
+                        <th style='padding:10px;border:1px solid #ddd;text-align:left;font-size:12px;'>Nº</th>
+                        <th style='padding:10px;border:1px solid #ddd;text-align:left;font-size:12px;'>Descrição LPU</th>
+                        <th style='padding:10px;border:1px solid #ddd;text-align:left;font-size:12px;'>Especificação</th>
+                        <th style='padding:10px;border:1px solid #ddd;text-align:right;font-size:12px;'>Valor LPU</th>
+                        {$flpuTh}
+                        {$reportTh}
+                        <th style='padding:10px;border:1px solid #ddd;text-align:right;font-size:12px;'>Qtd</th>
+                        <th style='padding:10px;border:1px solid #ddd;text-align:right;font-size:12px;'>Valor Total</th>
                     </tr>
-                ";
+                </thead>
+                <tbody>
+                    {$rowsHtml}
+                </tbody>
+                <tfoot>
+                    <tr style='background-color:#f8fafc;'>
+                        <td colspan='{$colspan}' style='padding:10px;border:1px solid #ddd;text-align:right;font-weight:bold;'>{$footerLabel}</td>
+                        <td style='padding:10px;border:1px solid #ddd;text-align:right;font-weight:bold;'>R$ {$formattedTotal}</td>
+                    </tr>
+                </tfoot>
+            </table>
+        ";
+    }
+
+    private function buildMemorialHtml(array $items, string $wrapperStyle): string
+    {
+        $e = fn(?string $v): string => htmlspecialchars($v ?? '', ENT_QUOTES, 'UTF-8');
+
+        $memorialRows = '';
+        foreach ($items as $item) {
+            if (empty($item['filtro_data'])) {
+                continue;
             }
-            $memorialHtml = "
-                <div style='margin-top:16px;margin-bottom:12px;'>
-                    <h3 style='font-size:14px;font-weight:bold;color:#334155;margin-bottom:8px;'>Memorial de Cálculo</h3>
-                    <table cellpadding='0' cellspacing='0' border='0' style='border-collapse:collapse;width:100%;'>
-                        <thead>
-                            <tr style='background-color:#f1f5f9;'>
-                                <th style='padding:10px;border:1px solid #ddd;text-align:left;font-size:12px;'>Nº Item</th>
-                                <th style='padding:10px;border:1px solid #ddd;text-align:left;font-size:12px;'>Descrição</th>
-                                <th style='padding:10px;border:1px solid #ddd;text-align:left;font-size:12px;'>Tamanho</th>
-                                <th style='padding:10px;border:1px solid #ddd;text-align:right;font-size:12px;'>Peças</th>
-                                <th style='padding:10px;border:1px solid #ddd;text-align:right;font-size:12px;'>Área placa (m²)</th>
-                                <th style='padding:10px;border:1px solid #ddd;text-align:right;font-size:12px;'>Área total (m²)</th>
-                                <th style='padding:10px;border:1px solid #ddd;text-align:right;font-size:12px;'>Qtd cobrar</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {$memorialRows}
-                        </tbody>
-                    </table>
-                </div>
+            $fd = json_decode($item['filtro_data'], true);
+            if (!$fd) {
+                continue;
+            }
+            $itemNum = $e($item['numero_item'] ?? '-');
+            $desc = $e($item['descricao'] ?? '-');
+            $tamanho = $e($fd['tamanho'] ?? '-');
+            $pecas = $e((string) ($fd['qtd_pecas'] ?? 0));
+            $areaPlaca = isset($fd['area_placa']) ? number_format((float) $fd['area_placa'], 4, ',', '.') : '-';
+            $areaTotal = isset($fd['area_plana_total']) ? number_format((float) $fd['area_plana_total'], 4, ',', '.') : '-';
+            $qtdCobrar = $e((string) ($fd['qtd_cobrar'] ?? 0));
+            $memorialRows .= "
+                <tr>
+                    <td style='padding:8px;border:1px solid #ddd;'>{$itemNum}</td>
+                    <td style='padding:8px;border:1px solid #ddd;'>{$desc}</td>
+                    <td style='padding:8px;border:1px solid #ddd;'>{$tamanho}</td>
+                    <td style='padding:8px;border:1px solid #ddd;text-align:right;'>{$pecas}</td>
+                    <td style='padding:8px;border:1px solid #ddd;text-align:right;'>{$areaPlaca}</td>
+                    <td style='padding:8px;border:1px solid #ddd;text-align:right;'>{$areaTotal}</td>
+                    <td style='padding:8px;border:1px solid #ddd;text-align:right;font-weight:bold;'>{$qtdCobrar}</td>
+                </tr>
             ";
         }
 
+        if ($memorialRows === '') {
+            return '';
+        }
+
         return "
-            <div style='margin-top:24px;border-top:2px solid #cbd5e1;padding-top:16px;'>
-                <h2 style='font-size:15px;font-weight:bold;color:#1e293b;margin-bottom:2px;'>PV {$pvNum}{$equipInfo}</h2>
-                <p style='font-size:12px;color:#64748b;margin-bottom:12px;'>{$local}</p>
-                {$memorialHtml}
+            <div style='{$wrapperStyle}'>
+                <h3 style='font-size:14px;font-weight:bold;color:#334155;margin-bottom:8px;'>Memorial de Cálculo</h3>
                 <table cellpadding='0' cellspacing='0' border='0' style='border-collapse:collapse;width:100%;'>
                     <thead>
                         <tr style='background-color:#f1f5f9;'>
-                            <th style='padding:10px;border:1px solid #ddd;text-align:left;font-size:12px;'>LPU Origem</th>
-                            <th style='padding:10px;border:1px solid #ddd;text-align:left;font-size:12px;'>Nº</th>
-                            <th style='padding:10px;border:1px solid #ddd;text-align:left;font-size:12px;'>Descrição LPU</th>
-                            <th style='padding:10px;border:1px solid #ddd;text-align:left;font-size:12px;'>Especificação</th>
-                            <th style='padding:10px;border:1px solid #ddd;text-align:right;font-size:12px;'>Valor LPU</th>
-                            {$flpuTh}
-                            {$reportTh}
-                            <th style='padding:10px;border:1px solid #ddd;text-align:right;font-size:12px;'>Qtd</th>
-                            <th style='padding:10px;border:1px solid #ddd;text-align:right;font-size:12px;'>Valor Total</th>
+                            <th style='padding:10px;border:1px solid #ddd;text-align:left;font-size:12px;'>Nº Item</th>
+                            <th style='padding:10px;border:1px solid #ddd;text-align:left;font-size:12px;'>Descrição</th>
+                            <th style='padding:10px;border:1px solid #ddd;text-align:left;font-size:12px;'>Tamanho</th>
+                            <th style='padding:10px;border:1px solid #ddd;text-align:right;font-size:12px;'>Peças</th>
+                            <th style='padding:10px;border:1px solid #ddd;text-align:right;font-size:12px;'>Área placa (m²)</th>
+                            <th style='padding:10px;border:1px solid #ddd;text-align:right;font-size:12px;'>Área total (m²)</th>
+                            <th style='padding:10px;border:1px solid #ddd;text-align:right;font-size:12px;'>Qtd cobrar</th>
                         </tr>
                     </thead>
                     <tbody>
-                        {$rowsHtml}
+                        {$memorialRows}
                     </tbody>
-                    <tfoot>
-                        <tr style='background-color:#f8fafc;'>
-                            <td colspan='{$colspan}' style='padding:10px;border:1px solid #ddd;text-align:right;font-weight:bold;'>Subtotal</td>
-                            <td style='padding:10px;border:1px solid #ddd;text-align:right;font-weight:bold;'>R$ {$formattedSubtotal}</td>
-                        </tr>
-                    </tfoot>
                 </table>
             </div>
         ";
@@ -411,171 +521,20 @@ class PvEmailService
         }
     }
 
-    private function buildBody(array $pv, array $items, string $subjectKey = '', bool $isBatch = false, string $uf = ''): string
+    public function buildBody(array $pv, array $items, string $subjectKey = '', bool $isBatch = false, string $uf = ''): string
     {
         $e = fn(?string $v): string => htmlspecialchars($v ?? '', ENT_QUOTES, 'UTF-8');
 
-        $responsavelEnvKey = $uf === 'ES' ? 'RESPONSAVEL_ES' : 'RESPONSAVEL_RJ';
-        $responsavel = Env::get($responsavelEnvKey, '');
-        $saudacao = $responsavel !== '' ? "Olá, {$responsavel} e equipe," : 'Olá, pessoal,';
+        $saudacao = $this->buildGreeting($uf);
+        $equipSummary = $this->formatEquipmentSummary($pv);
+        $equipmentInfo = $equipSummary !== '' ? ' ' . $e($equipSummary) : '';
 
-        $hasLaudo = false;
-        foreach ($items as $item) {
-            if (!empty($item['laudo']) && $item['laudo'] !== 'N/A') {
-                $hasLaudo = true;
-                break;
-            }
-        }
-
-        $hasFlpu = false;
-        foreach ($items as $item) {
-            if (($item['fatura'] ?? '') === 'flpu') {
-                $hasFlpu = true;
-                break;
-            }
-        }
-
-        $flpuTh = $hasFlpu
-            ? "<th style='padding:10px;border:1px solid #ddd;text-align:right;font-size:12px;'>Valor s/ BDI</th><th style='padding:10px;border:1px solid #ddd;text-align:right;font-size:12px;'>BDI (%)</th>"
-            : '';
-
-        $pvTh = $isBatch ? "<th style='padding:10px;border:1px solid #ddd;text-align:left;font-size:12px;'>PV</th>" : '';
-
-        $rowsHtml = '';
-        foreach ($items as $item) {
-            $lpuOrigin = $item['lpu_origem'] ?? '';
-            $lpuLabel = '';
-            if ($lpuOrigin) {
-                $lpuLabel = str_replace('lpu_', '', $lpuOrigin);
-                $lpuLabel = str_replace('_', ' ', $lpuLabel);
-                $lpuLabel = ucwords($lpuLabel);
-            } else {
-                $lpuLabel = 'FLPU';
-            }
-            $itemNumber = $e((string)($item['numero_item'] ?? '-'));
-            $lpuDescription = $e($item['descricao_lpu'] ?? '-');
-            $description = $e($item['descricao'] ?? '-');
-            $value = isset($item['valor']) ? number_format((float) $item['valor'], 2, ',', '.') : '-';
-            $flpuSource = $item['valor_flpu'] ?? $item['valor'] ?? null;
-            $flpuValue = $flpuSource !== null ? number_format((float) $flpuSource, 2, ',', '.') : '-';
-            $qty = $e((string)($item['quantidade'] ?? '-'));
-            $bdi = isset($item['bdi']) ? $item['bdi'] . '%' : '-';
-            $totalValue = isset($item['valor_total']) ? number_format((float) $item['valor_total'], 2, ',', '.') : '-';
-            $reportItem = $e($item['laudo'] ?? '');
-
-            $reportCell = $hasLaudo ? "<td style='padding:8px;border:1px solid #ddd;text-align:center;'>{$reportItem}</td>" : '';
-            $flpuCell1 = $hasFlpu ? "<td style='padding:8px;border:1px solid #ddd;text-align:right;'>R$ {$flpuValue}</td>" : '';
-            $flpuCell2 = $hasFlpu ? "<td style='padding:8px;border:1px solid #ddd;text-align:right;'>{$bdi}</td>" : '';
-
-            $pvCell = $isBatch ? "<td style='padding:8px;border:1px solid #ddd;'>{$e($item['numero_pv'] ?? '-')}</td>" : '';
-
-            $rowsHtml .= "
-                <tr>
-                    {$pvCell}
-                    <td style='padding:8px;border:1px solid #ddd;'>{$lpuLabel}</td>
-                    <td style='padding:8px;border:1px solid #ddd;'>{$itemNumber}</td>
-                    <td style='padding:8px;border:1px solid #ddd;'>{$lpuDescription}</td>
-                    <td style='padding:8px;border:1px solid #ddd;'>{$description}</td>
-                    <td style='padding:8px;border:1px solid #ddd;text-align:right;'>R$ {$value}</td>
-                    {$flpuCell1}
-                    {$flpuCell2}
-                    {$reportCell}
-                    <td style='padding:8px;border:1px solid #ddd;text-align:right;'>{$qty}</td>
-                    <td style='padding:8px;border:1px solid #ddd;text-align:right;'>R$ {$totalValue}</td>
-                </tr>
-            ";
-        }
-
-        $grandTotal = array_sum(array_map(fn($i) => (float) ($i['valor_total'] ?? 0), $items));
-        $formattedTotal = number_format($grandTotal, 2, ',', '.');
-
-        $equipmentInfo = '';
-        if (!empty($pv['equipamento'])) {
-            $equipmentInfo = ' ' . $e($pv['equipamento']);
-            if (!empty($pv['capacidade'])) {
-                $equipmentInfo .= ' - ' . number_format((float) $pv['capacidade'], 0, ',', '.') . ' TR';
-            }
-        }
-
-        $reportTh = $hasLaudo ? "<th style='padding:10px;border:1px solid #ddd;text-align:center;font-size:12px;'>Laudo</th>" : '';
-        $colspan = 6;
-        if ($hasFlpu) $colspan += 2;
-        if ($hasLaudo) $colspan += 1;
-        if ($isBatch) $colspan += 1;
-
-        $memorialHtml = '';
-        $hasFilter = false;
-        foreach ($items as $item) {
-            if (!empty($item['filtro_data'])) {
-                $hasFilter = true;
-                break;
-            }
-        }
-        if ($hasFilter) {
-            $memorialRows = '';
-            foreach ($items as $item) {
-                if (empty($item['filtro_data'])) continue;
-                $fd = json_decode($item['filtro_data'], true);
-                if (!$fd) continue;
-                $itemNum = $e($item['numero_item'] ?? '-');
-                $desc = $e($item['descricao'] ?? '-');
-                $tamanho = $e($fd['tamanho'] ?? '-');
-                $pecas = $e((string) ($fd['qtd_pecas'] ?? 0));
-                $areaPlaca = isset($fd['area_placa']) ? number_format((float)$fd['area_placa'], 4, ',', '.') : '-';
-                $areaTotal = isset($fd['area_plana_total']) ? number_format((float)$fd['area_plana_total'], 4, ',', '.') : '-';
-                $qtdCobrar = $e((string) ($fd['qtd_cobrar'] ?? 0));
-                $memorialRows .= "
-                    <tr>
-                        <td style='padding:8px;border:1px solid #ddd;'>{$itemNum}</td>
-                        <td style='padding:8px;border:1px solid #ddd;'>{$desc}</td>
-                        <td style='padding:8px;border:1px solid #ddd;'>{$tamanho}</td>
-                        <td style='padding:8px;border:1px solid #ddd;text-align:right;'>{$pecas}</td>
-                        <td style='padding:8px;border:1px solid #ddd;text-align:right;'>{$areaPlaca}</td>
-                        <td style='padding:8px;border:1px solid #ddd;text-align:right;'>{$areaTotal}</td>
-                        <td style='padding:8px;border:1px solid #ddd;text-align:right;font-weight:bold;'>{$qtdCobrar}</td>
-                    </tr>
-                ";
-            }
-            $memorialHtml = "
-                <div style='margin-top:24px;margin-bottom:16px;'>
-                    <h3 style='font-size:14px;font-weight:bold;color:#334155;margin-bottom:8px;'>Memorial de Cálculo</h3>
-                    <table cellpadding='0' cellspacing='0' border='0' style='border-collapse:collapse;width:100%;'>
-                        <thead>
-                            <tr style='background-color:#f1f5f9;'>
-                                <th style='padding:10px;border:1px solid #ddd;text-align:left;font-size:12px;'>Nº Item</th>
-                                <th style='padding:10px;border:1px solid #ddd;text-align:left;font-size:12px;'>Descrição</th>
-                                <th style='padding:10px;border:1px solid #ddd;text-align:left;font-size:12px;'>Tamanho</th>
-                                <th style='padding:10px;border:1px solid #ddd;text-align:right;font-size:12px;'>Peças</th>
-                                <th style='padding:10px;border:1px solid #ddd;text-align:right;font-size:12px;'>Área placa (m²)</th>
-                                <th style='padding:10px;border:1px solid #ddd;text-align:right;font-size:12px;'>Área total (m²)</th>
-                                <th style='padding:10px;border:1px solid #ddd;text-align:right;font-size:12px;'>Qtd cobrar</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {$memorialRows}
-                        </tbody>
-                    </table>
-                </div>
-            ";
-        }
+        $memorialHtml = $this->buildMemorialHtml($items, 'margin-top:24px;margin-bottom:16px;');
+        $proposalTableHtml = $this->buildProposalTableHtml($items, 'Total Geral', $isBatch);
 
         $locality = $pv['localidade'] ?? '';
-        if ($isBatch) {
-            if ($subjectKey === 'servicos') {
-                $intro = "Solicitamos, por favor, a aprovação para o faturamento dos itens tabelados abaixo.";
-                $closing = 'Ficamos no aguardo do retorno';
-            } else {
-                $intro = "Solicitamos, por gentileza, a análise dos materiais relacionados na tabela abaixo, necessários para darmos continuidade ao reparo da(s) máquina(s).";
-                $closing = 'Ficamos no aguardo do retorno para seguimento das tratativas.';
-            }
-        } elseif ($hasFilter && $locality !== '') {
-            if ($subjectKey === 'servicos') {
-                $intro = "Solicitamos, por favor, a aprovação para o faturamento dos itens tabelados abaixo.";
-                $closing = 'Ficamos no aguardo do retorno';
-            } else {
-                $intro = "Solicitamos, por gentileza, a análise dos materiais relacionados na tabela abaixo, necessários para darmos continuidade ao reparo da(s) máquina(s).";
-                $closing = 'Ficamos no aguardo do retorno para seguimento das tratativas.';
-            }
+        if ($isBatch || ($memorialHtml !== '' && $locality !== '')) {
+            [$intro, $closing] = $this->buildBatchMessages($subjectKey);
         } elseif ($subjectKey === 'servicos') {
             $intro = "Solicitamos, por favor, a aprovação para o faturamento dos itens tabelados abaixo. Máquina atendida -{$equipmentInfo}.";
             $closing = 'Ficamos no aguardo do retorno';
@@ -592,31 +551,7 @@ class PvEmailService
                 {$memorialHtml}
                 <div style='margin-top:24px;'>
                     <h3 style='font-size:14px;font-weight:bold;color:#334155;margin-bottom:8px;'>Proposta</h3>
-                    <table cellpadding='0' cellspacing='0' border='0' style='border-collapse:collapse;width:100%;'>
-                        <thead>
-                            <tr style='background-color:#f1f5f9;'>
-                                {$pvTh}
-                                <th style='padding:10px;border:1px solid #ddd;text-align:left;font-size:12px;'>LPU Origem</th>
-                                <th style='padding:10px;border:1px solid #ddd;text-align:left;font-size:12px;'>Nº</th>
-                                <th style='padding:10px;border:1px solid #ddd;text-align:left;font-size:12px;'>Descrição LPU</th>
-                                <th style='padding:10px;border:1px solid #ddd;text-align:left;font-size:12px;'>Especificação</th>
-                                <th style='padding:10px;border:1px solid #ddd;text-align:right;font-size:12px;'>Valor LPU</th>
-                                {$flpuTh}
-                                {$reportTh}
-                                <th style='padding:10px;border:1px solid #ddd;text-align:right;font-size:12px;'>Qtd</th>
-                                <th style='padding:10px;border:1px solid #ddd;text-align:right;font-size:12px;'>Valor Total</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {$rowsHtml}
-                        </tbody>
-                        <tfoot>
-                            <tr style='background-color:#f8fafc;'>
-                                <td colspan='{$colspan}' style='padding:10px;border:1px solid #ddd;text-align:right;font-weight:bold;'>Total Geral</td>
-                                <td style='padding:10px;border:1px solid #ddd;text-align:right;font-weight:bold;'>R$ {$formattedTotal}</td>
-                            </tr>
-                        </tfoot>
-                    </table>
+                    {$proposalTableHtml}
                 </div>
                 <p style='margin-top:24px;color:#64748b;font-size:12px;'>E-mail automático do sistema Rubble.</p>
             </div>
