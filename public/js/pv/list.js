@@ -5,8 +5,8 @@ import { getToken } from '/public/js/core/auth.js';
 import { iconButtonHtml } from '/public/js/components/button.js';
 import { PV_STATUSES } from './constants.js';
 import { formatDate, getStatusBadge, generateCicloOptions, updatePvCounter } from './form-utils.js';
-import { deletePv, openStatusModal, closeStatusModal, confirmStatusChange, openPvItemModal, closePvItemModal } from './modals.js?v=2';
-import { openPvEmailModal, sendPvEmail, closePvEmailModal } from './modal-email.js';
+import { deletePv, openStatusModal, closeStatusModal, confirmStatusChange, openPvItemModal, closePvItemModal } from './modals.js?v=3';
+import { openPvEmailModal, sendPvEmail, closePvEmailModal } from './modal-email.js?v=2';
 import { generatePvCSV } from './csv-export.js';
 import { downloadPvPdf } from './pdf-export.js';
 
@@ -273,7 +273,7 @@ export function renderPvs(list, append = false) {
     tbody.innerHTML = '';
   }
 
-  if (pvList.length === 0 && !append) {
+  if ((pvList.length === 0 && !append) || (tbody.children.length === 0 && list.length === 0)) {
     empty.classList.remove('hidden');
     updateBatchButton();
     return;
@@ -369,6 +369,11 @@ export function resetPvState(search, status, cycle, keepSort) {
 
   const tbody = document.getElementById('pvTableBody');
   if (tbody) tbody.innerHTML = '';
+
+  const selectAll = document.getElementById('selectAllPv');
+  if (selectAll) selectAll.checked = false;
+
+  updateBatchButton();
 
   const empty = document.getElementById('pvEmpty');
   if (empty) empty.classList.add('hidden');
@@ -607,6 +612,11 @@ export function initPv() {
 
   const tbody = document.getElementById('pvTableBody');
   if (tbody) tbody.innerHTML = '';
+
+  const selectAll = document.getElementById('selectAllPv');
+  if (selectAll) selectAll.checked = false;
+
+  updateBatchButton();
 
   const empty = document.getElementById('pvEmpty');
   if (empty) empty.classList.add('hidden');
