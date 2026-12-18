@@ -331,4 +331,92 @@ describe('PV email send -> immediate list refresh', () => {
     expect(document.getElementById('pvTableBody').querySelectorAll('tr').length).toBe(0);
     expect(document.getElementById('pvEmpty').classList.contains('hidden')).toBe(false);
   });
+
+  it('shows UF selector and blocks sending until UF is chosen for batch Fornecimento PVs without UF', async () => {
+    const routerListSpec = extractImportSpec(routerSource, 'pv/list\\.js');
+    const listVersion = getQueryVersion(routerListSpec);
+    const listSuffix = listVersion ? `?v=${listVersion}` : '';
+
+    const modalEmailSpec = extractImportSpec(listSource, 'modal-email\\.js');
+    const modalEmailVersion = getQueryVersion(modalEmailSpec);
+    const modalEmailSuffix = modalEmailVersion ? `?v=${modalEmailVersion}` : '';
+
+    const { initPv } = await import(`../public/js/pv/list.js${listSuffix}`);
+    const { openPvEmailModal, sendPvEmail } = await import(`../public/js/pv/modal-email.js${modalEmailSuffix}`);
+
+    const fornecimentoPvs = [
+      {
+        id: 51,
+        numero_pv: '260051',
+        data: '2026-12-17',
+        os: 'OS-51',
+        local: 'Site Fornecimento',
+        equipamento: 'Fornecimento',
+        equipamento_id: 229,
+        worst_status: 'Aguardando envio',
+        ultimo_assunto_email: null,
+        itens_count: 1,
+        valor_total: 800,
+        uf: null,
+      },
+      {
+        id: 52,
+        numero_pv: '260052',
+        data: '2026-12-17',
+        os: 'OS-52',
+        local: 'Site Fornecimento',
+        equipamento: 'Fornecimento',
+        equipamento_id: 229,
+        worst_status: 'Aguardando envio',
+        ultimo_assunto_email: null,
+        itens_count: 1,
+        valor_total: 900,
+        uf: '',
+      },
+    ];
+
+    let batchRequests = [];
+    globalThis.fetch = async (url, options = {}) => {
+      if (url.includes('action=send-batch-email')) {
+        batchRequests.push(JSON.parse(options.body));
+        return {
+          ok: true,
+          json: async () => ({ success: true, message: 'E-mail enviado com sucesso' }),
+        };
+      }
+      if (url.startsWith('/app/api/index.php?route=pv&limit=')) {
+        return {
+          ok: true,
+          json: async () => ({
+            success: true,
+            data: fornecimentoPvs,
+            total: fornecimentoPvs.length,
+            total_valor: 1700,
+          }),
+        };
+      }
+      return { ok: true, json: async () => ({ success: true, data: [] }) };
+    };
+
+    initPv();
+    await new Promise((r) => setTimeout(r, 20));
+
+    openPvEmailModal({ batch: true, pvs: fornecimentoPvs, ids: [51, 52] });
+
+    const ufGroup = document.getElementById('pvUfGroup');
+    expect(ufGroup.classList.contains('hidden')).toBe(false);
+
+    document.querySelector('input[name="pvSubject"][value="materiais"]').checked = true;
+    await sendPvEmail();
+
+    // Must not send directly without UF selected
+    expect(batchRequests.length).toBe(0);
+
+    document.querySelector('input[name="pvUf"][value="ES"]').checked = true;
+    await sendPvEmail();
+
+    expect(batchRequests.length).toBe(1);
+    expect(batchRequests[0].uf).toBe('ES');
+    expect(batchRequests[0].ids).toEqual([51, 52]);
+  });
 });

@@ -1,5 +1,5 @@
 import { showToast, showModal, hideModal } from '/public/js/core/dom.js';
-import { resetPvState } from './list.js?v=3';
+import { resetPvState } from './list.js?v=4';
 
 export function openPvEmailModal(options) {
   const isBatch = options && options.batch;
@@ -17,7 +17,9 @@ export function openPvEmailModal(options) {
   }
 
   const firstPv = isBatch ? pvs[0] : pv;
-  const uf = firstPv.uf || '';
+  const uf = isBatch
+    ? (pvs.map((p) => p.uf).find((u) => u === 'ES' || u === 'RJ') || '')
+    : (firstPv.uf || '');
   const allOs = isBatch
     ? pvs.map(p => p.os || '').filter(Boolean).join(', ')
     : (pv.os || '-');
@@ -58,7 +60,7 @@ export function openPvEmailModal(options) {
   document.querySelectorAll('input[name="pvSubject"]').forEach((r) => (r.checked = false));
 
   const ufGroup = document.getElementById('pvUfGroup');
-  if (isBatch || uf === 'ES' || uf === 'RJ') {
+  if (uf === 'ES' || uf === 'RJ') {
     ufGroup.classList.add('hidden');
   } else {
     ufGroup.classList.remove('hidden');
@@ -77,7 +79,7 @@ export function openPvEmailModal(options) {
     pvEmailPvId = null;
     pvEmailPvData = null;
     pvEmailBatchIds = options.ids || [];
-    pvEmailBatchUf = firstPv.uf || '';
+    pvEmailBatchUf = uf;
   } else {
     pvEmailBatchIds = null;
     hideModal('pvItemModal');
@@ -101,8 +103,8 @@ export async function sendPvEmail() {
   const isBatch = pvEmailBatchIds !== null && pvEmailBatchIds.length > 0;
 
   const ufEl = document.querySelector('input[name="pvUf"]:checked');
-  const uf = isBatch ? pvEmailBatchUf : (ufEl?.value || pvEmailPvData?.uf || '');
-  if (!uf && !isBatch) {
+  const uf = ufEl?.value || (isBatch ? pvEmailBatchUf : pvEmailPvData?.uf) || '';
+  if (!uf) {
     showToast('Selecione a UF', 'error');
     return;
   }
