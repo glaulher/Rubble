@@ -160,10 +160,30 @@ class ScmService
                     $pvCyclesUpdated += $this->repository->updatePvCycleByScm($parentData['scm'], $cycle);
                 }
 
-                if (in_array($mappedStatus, self::PV_SYNC_STATUSES, true)) {
+                $distinctItemStatuses = array_values(array_unique(array_filter(
+                    $itemStatuses,
+                    static fn (string $s): bool => $s !== ''
+                )));
+                $hasMixedStatuses = count($distinctItemStatuses) > 1;
+                $hasSyncStatus = $hasMixedStatuses
+                    ? !empty(array_intersect($distinctItemStatuses, self::PV_SYNC_STATUSES))
+                    : in_array($mappedStatus, self::PV_SYNC_STATUSES, true);
+
+                if ($hasSyncStatus) {
                     $affectedPvIds = $this->repository->findPvIdsByScmCode($parentData['scm']);
-                    $this->repository->updatePvItemStatusByScm($parentData['scm'], $mappedStatus);
-                    if ($mappedStatus === 'SCM aprovado') {
+                    if ($hasMixedStatuses) {
+                        $linkedPvItems = $this->repository->findPvItemsByScmCode($parentData['scm']);
+                        foreach ($linkedPvItems as $pvItem) {
+                            $resolved = self::resolvePvItemStatusFromScmItems($pvItem, $itemRows);
+                            if ($resolved !== null && $resolved !== ($pvItem['status'] ?? '')) {
+                                $this->repository->updatePvItemStatusById((int) $pvItem['id'], $resolved);
+                            }
+                        }
+                    } else {
+                        $this->repository->updatePvItemStatusByScm($parentData['scm'], $mappedStatus);
+                    }
+
+                    if (in_array('SCM aprovado', $distinctItemStatuses, true) || $mappedStatus === 'SCM aprovado') {
                         $pvRepo = $this->getPvRepository();
                         foreach ($affectedPvIds as $pvId) {
                             $worst = $pvRepo->getWorstStatus((int) $pvId);
@@ -239,6 +259,146 @@ class ScmService
             }
         }
         return $itemStatuses[0] ?? $defaultStatus;
+    }
+
+    /**
+     * Resolve the effective PV status for a single pv_item from its linked scm_items rows.
+     *
+     * @param array<string, mixed> $pvItem
+     * @param array<int, array<string, mixed>> $scmItems
+     */
+    public static function resolvePvItemStatusFromScmItems(array $pvItem, array $scmItems): ?string
+    {
+        if (empty($scmItems)) {
+            return null;
+        }
+        if (mb_strtolower(trim((string) ($pvItem['status'] ?? '')), 'UTF-8') === 'cancelado') {
+            return null;
+        }
+
+        $validStatuses = [];
+        foreach ($scmItems as $row) {
+            $st = trim((string) ($row['status'] ?? ''));
+            if ($st !== '') {
+                $validStatuses[] = $st;
+            }
+        }
+        $uniqueStatuses = array_values(array_unique($validStatuses));
+        if ($uniqueStatuses === []) {
+            return null;
+        }
+
+        if (count($uniqueStatuses) === 1) {
+            return in_array($uniqueStatuses[0], self::PV_SYNC_STATUSES, true) ? $uniqueStatuses[0] : null;
+        }
+
+        $matched = self::matchScmItemByNumber($pvItem, $scmItems)
+            ?? self::matchScmItemByDescriptionOrTotal($pvItem, $scmItems);
+
+        if ($matched === null) {
+            return null;
+        }
+
+        $status = trim((string) ($matched['status'] ?? ''));
+        return in_array($status, self::PV_SYNC_STATUSES, true) ? $status : null;
+    }
+
+    private static function matchScmItemByNumber(array $pvItem, array $scmItems): ?array
+    {
+        $itemNum = (int) ($pvItem['numero_item'] ?? 0);
+        if ($itemNum <= 0) {
+            return null;
+        }
+
+        $expectedPrefix = '';
+        $descLpu = (string) ($pvItem['descricao_lpu'] ?? '');
+        if (preg_match('/^\s*([MS])-(\d+)/i', $descLpu, $dm)) {
+            $expectedPrefix = strtoupper($dm[1]);
+        } elseif (($pvItem['lpu_origem'] ?? '') === 'lpu_civil') {
+            $expectedPrefix = 'MS';
+        }
+
+        $exactPrefixMatches = [];
+        $numberMatches = [];
+        foreach ($scmItems as $row) {
+            $servico = (string) ($row['servico'] ?? '');
+            if (!preg_match('/^\s*(?:([MS])-)?(\d+)\s*-/i', $servico, $m)) {
+                continue;
+            }
+            if ((int) $m[2] !== $itemNum) {
+                continue;
+            }
+            $rowPrefix = strtoupper($m[1] ?? '');
+            $numberMatches[] = $row;
+            if ($expectedPrefix === 'MS' && ($rowPrefix === 'M' || $rowPrefix === 'S')) {
+                $exactPrefixMatches[] = $row;
+            } elseif ($expectedPrefix === $rowPrefix) {
+                $exactPrefixMatches[] = $row;
+            }
+        }
+
+        $candidates = !empty($exactPrefixMatches) ? $exactPrefixMatches : $numberMatches;
+        return self::pickBestScmCandidate($candidates, (float) ($pvItem['valor_total'] ?? 0));
+    }
+
+    private static function matchScmItemByDescriptionOrTotal(array $pvItem, array $scmItems): ?array
+    {
+        $pvDesc = self::normalizeMatchText((string) ($pvItem['descricao'] ?? ''));
+        $pvDescLpu = self::normalizeMatchText((string) ($pvItem['descricao_lpu'] ?? ''));
+        $pvTotal = (float) ($pvItem['valor_total'] ?? 0);
+
+        $bestScore = 0;
+        $bestCandidates = [];
+        foreach ($scmItems as $row) {
+            $servicoClean = self::normalizeMatchText(
+                (string) preg_replace('/^\s*SPOT\s*-\s*ITEM\s*SPOT\s*/i', '', (string) ($row['servico'] ?? ''))
+            );
+            $score = 0;
+            if ($servicoClean !== '' && (
+                ($pvDesc !== '' && (str_contains($servicoClean, $pvDesc) || str_contains($pvDesc, $servicoClean))) ||
+                ($pvDescLpu !== '' && (str_contains($servicoClean, $pvDescLpu) || str_contains($pvDescLpu, $servicoClean)))
+            )) {
+                $score += 2;
+            }
+            if ($pvTotal > 0 && abs((float) ($row['subtotal_execucao'] ?? 0) - $pvTotal) < 0.05) {
+                $score += 1;
+            }
+            if ($score > $bestScore) {
+                $bestScore = $score;
+                $bestCandidates = [$row];
+            } elseif ($score > 0 && $score === $bestScore) {
+                $bestCandidates[] = $row;
+            }
+        }
+
+        return $bestScore > 0 ? self::pickBestScmCandidate($bestCandidates, $pvTotal) : null;
+    }
+
+    private static function pickBestScmCandidate(array $candidates, float $targetTotal): ?array
+    {
+        if (empty($candidates)) {
+            return null;
+        }
+        $statuses = array_values(array_unique(array_filter(
+            array_map(static fn ($c) => trim((string) ($c['status'] ?? '')), $candidates),
+            static fn ($s) => $s !== ''
+        )));
+        if (count($statuses) <= 1) {
+            return $candidates[0];
+        }
+
+        usort($candidates, static function (array $a, array $b) use ($targetTotal): int {
+            $diffA = abs((float) ($a['subtotal_execucao'] ?? 0) - $targetTotal);
+            $diffB = abs((float) ($b['subtotal_execucao'] ?? 0) - $targetTotal);
+            return $diffA <=> $diffB;
+        });
+        return $candidates[0];
+    }
+
+    private static function normalizeMatchText(string $text): string
+    {
+        $text = mb_strtolower(trim($text), 'UTF-8');
+        return (string) preg_replace('/\s+/', ' ', $text);
     }
 
     private function groupByScm(array $rows): array

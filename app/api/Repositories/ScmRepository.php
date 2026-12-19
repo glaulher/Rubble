@@ -269,11 +269,35 @@ class ScmRepository extends BaseRepository
 
     public function updatePvItemStatusByScm(string $scmCode, string $status): int
     {
-        $sql = "UPDATE pv_item SET status = ? WHERE scm = ?";
+        $sql = "UPDATE pv_item SET status = ? WHERE scm = ? AND LOWER(TRIM(COALESCE(status, ''))) != 'cancelado'";
         $stmt = $this->safePrepare($sql);
         $stmt->bind_param('ss', $status, $scmCode);
         $stmt->execute();
         return $stmt->affected_rows;
+    }
+
+    public function findPvItemsByScmCode(string $scmCode): array
+    {
+        $sql = "SELECT id, pv_id, lpu_origem, numero_item, descricao_lpu, descricao, fatura, valor_total, scm, status
+                FROM pv_item
+                WHERE scm = ?";
+        $stmt = $this->safePrepare($sql);
+        $stmt->bind_param('s', $scmCode);
+        $stmt->execute();
+        $result = $stmt->get_result();
+        $items = [];
+        while ($row = $result->fetch_assoc()) {
+            $items[] = $row;
+        }
+        return $items;
+    }
+
+    public function updatePvItemStatusById(int $itemId, string $status): bool
+    {
+        $sql = "UPDATE pv_item SET status = ? WHERE id = ? AND LOWER(TRIM(COALESCE(status, ''))) != 'cancelado'";
+        $stmt = $this->safePrepare($sql);
+        $stmt->bind_param('si', $status, $itemId);
+        return $stmt->execute();
     }
 
     public function updatePvCycleByScm(string $scmCode, string $cycle): int

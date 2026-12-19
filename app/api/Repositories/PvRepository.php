@@ -873,4 +873,78 @@ class PvRepository extends BaseRepository
         }
         return $rows;
     }
+
+    /**
+     * Fetch scm_items rows grouped by scm code for per-item status resolution.
+     *
+     * @param string[] $scmCodes
+     * @return array<string, array<int, array<string, mixed>>>
+     */
+    public function getScmItemsByCodes(array $scmCodes): array
+    {
+        $codes = array_values(array_unique(array_filter(
+            array_map(static fn ($c) => trim((string) $c), $scmCodes),
+            static fn (string $c) => $c !== ''
+        )));
+        if ($codes === []) {
+            return [];
+        }
+
+        $placeholders = implode(',', array_fill(0, count($codes), '?'));
+        $types = str_repeat('s', count($codes));
+        $sql = "SELECT s.scm, si.servico, si.subtotal_execucao, si.status
+                FROM scm s
+                JOIN scm_items si ON si.scm_id = s.id
+                WHERE s.scm IN ({$placeholders})
+                ORDER BY si.id ASC";
+
+        $stmt = $this->safePrepare($sql);
+        $stmt->bind_param($types, ...$codes);
+        $stmt->execute();
+        $result = $stmt->get_result();
+
+        $grouped = [];
+        while ($row = $result->fetch_assoc()) {
+            $grouped[$row['scm']][] = $row;
+        }
+        return $grouped;
+    }
+
+    /**
+     * Fetch pv_item rows matching active filters whose linked SCM contains denied items.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function getMixedScmCandidateItems(string $search = '', ?string $status = null, ?string $cycle = null): array
+    {
+        [$where, $types, $params] = $this->buildFilterClause($search, $status, $cycle);
+
+        $sql = "SELECT pi.id, pi.pv_id, pi.lpu_origem, pi.numero_item, pi.descricao_lpu,
+                       pi.descricao, pi.fatura, pi.valor_total, pi.scm, pi.status
+                FROM pv
+                JOIN pv_item pi ON pi.pv_id = pv.id
+                {$where}
+                  AND pi.scm IS NOT NULL
+                  AND pi.scm != ''
+                  AND LOWER(TRIM(COALESCE(pi.status, ''))) NOT IN ('scm negado', 'cancelado')
+                  AND EXISTS (
+                      SELECT 1
+                      FROM scm s
+                      JOIN scm_items si ON si.scm_id = s.id
+                      WHERE s.scm = pi.scm AND si.status = 'SCM negado'
+                  )";
+
+        $stmt = $this->safePrepare($sql);
+        if (!empty($params)) {
+            $stmt->bind_param($types, ...$params);
+        }
+        $stmt->execute();
+        $result = $stmt->get_result();
+
+        $rows = [];
+        while ($row = $result->fetch_assoc()) {
+            $rows[] = $row;
+        }
+        return $rows;
+    }
 }

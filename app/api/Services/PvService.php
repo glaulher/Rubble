@@ -57,10 +57,33 @@ class PvService
     {
         $statusPrioritySql = $this->buildStatusPrioritySql();
         $items = $this->repository->listAll($limit, $offset, $search, $status, $cycle, $sortBy, $sortDir, $statusPrioritySql);
+        $formattedItems = array_map(fn (Pv $p) => $this->formatListRow($p), $items);
+        $totalValor = $this->repository->getTotalValue($search, $status, $cycle);
+
+        $candidates = $this->repository->getMixedScmCandidateItems($search, $status, $cycle);
+        if (!empty($candidates)) {
+            $resolvedCandidates = $this->applyScmItemStatuses($candidates);
+            $deniedPvIds = [];
+            foreach ($resolvedCandidates as $candidate) {
+                $stLower = mb_strtolower(trim((string) ($candidate['status'] ?? '')), 'UTF-8');
+                if ($stLower === 'scm negado' || $stLower === 'cancelado') {
+                    $totalValor -= (float) ($candidate['valor_total'] ?? 0);
+                    $deniedPvIds[(int) ($candidate['pv_id'] ?? 0)] = true;
+                }
+            }
+            $totalValor = max(0.0, $totalValor);
+            foreach ($formattedItems as &$row) {
+                if (isset($deniedPvIds[(int) ($row['id'] ?? 0)])) {
+                    $row['worst_status'] = 'SCM negado';
+                }
+            }
+            unset($row);
+        }
+
         return [
-            'items' => array_map(fn (Pv $p) => $this->formatListRow($p), $items),
+            'items' => $formattedItems,
             'total' => $this->repository->count($search, $status, $cycle),
-            'total_valor' => $this->repository->getTotalValue($search, $status, $cycle),
+            'total_valor' => $totalValor,
         ];
     }
 
@@ -72,19 +95,46 @@ class PvService
     public function getById(int $id): ?array
     {
         $pv = $this->repository->getById($id);
-        return $pv?->toArray();
+        if ($pv === null) {
+            return null;
+        }
+        $arr = $pv->toArray();
+        if (!empty($arr['itens'])) {
+            $arr['itens'] = $this->applyScmItemStatuses($arr['itens']);
+        }
+        return $arr;
     }
 
     public function getByNumberPv(string $numberPv): ?array
     {
         $pv = $this->repository->getByNumberPv($numberPv);
-        return $pv?->toArray();
+        if ($pv === null) {
+            return null;
+        }
+        $arr = $pv->toArray();
+        if (!empty($arr['itens'])) {
+            $arr['itens'] = $this->applyScmItemStatuses($arr['itens']);
+        }
+        return $arr;
     }
 
     public function getByIds(array $ids): array
     {
         $pvs = $this->repository->getByIds($ids);
-        return array_map(fn(Pv $p) => $p->toArray(), $pvs);
+        $grouped = [];
+        $result = [];
+        foreach ($pvs as $idx => $pv) {
+            $arr = $pv->toArray();
+            $result[$idx] = $arr;
+            if (!empty($arr['itens'])) {
+                $grouped[$idx] = $arr['itens'];
+            }
+        }
+        $resolvedGrouped = $this->applyScmItemStatusesGrouped($grouped);
+        foreach ($resolvedGrouped as $idx => $items) {
+            $result[$idx]['itens'] = $items;
+        }
+        return $result;
     }
 
     public function getListByIds(array $ids): array
@@ -176,7 +226,60 @@ class PvService
 
     public function getItemsForExport(array $pvIds): array
     {
-        return $this->repository->getItemsByPvIds($pvIds);
+        $grouped = $this->repository->getItemsByPvIds($pvIds);
+        return $this->applyScmItemStatusesGrouped($grouped);
+    }
+
+    private function applyScmItemStatuses(array $items): array
+    {
+        $resolved = $this->applyScmItemStatusesGrouped([0 => $items]);
+        return $resolved[0] ?? $items;
+    }
+
+    private function applyScmItemStatusesGrouped(array $grouped): array
+    {
+        if (empty($grouped)) {
+            return $grouped;
+        }
+
+        $scmCodes = [];
+        foreach ($grouped as $items) {
+            foreach ($items as $item) {
+                if (mb_strtolower(trim((string) ($item['status'] ?? '')), 'UTF-8') === 'cancelado') {
+                    continue;
+                }
+                $scm = trim((string) ($item['scm'] ?? ''));
+                if ($scm !== '') {
+                    $scmCodes[] = $scm;
+                }
+            }
+        }
+        $scmCodes = array_values(array_unique($scmCodes));
+        if ($scmCodes === []) {
+            return $grouped;
+        }
+
+        $scmItemsByCode = $this->repository->getScmItemsByCodes($scmCodes);
+        if (empty($scmItemsByCode)) {
+            return $grouped;
+        }
+
+        foreach ($grouped as &$items) {
+            foreach ($items as &$item) {
+                $scm = trim((string) ($item['scm'] ?? ''));
+                if ($scm === '' || empty($scmItemsByCode[$scm])) {
+                    continue;
+                }
+                $resolved = ScmService::resolvePvItemStatusFromScmItems($item, $scmItemsByCode[$scm]);
+                if ($resolved !== null) {
+                    $item['status'] = $resolved;
+                }
+            }
+            unset($item);
+        }
+        unset($items);
+
+        return $grouped;
     }
 
     public function calculateItemTotalValue(array $item): float
