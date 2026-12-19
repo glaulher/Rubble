@@ -68,22 +68,36 @@ class PvDashboardRepository extends BaseRepository
     {
         [$filter, $params, $types] = $this->buildFilterParams($periodStart, $periodEnd, $location);
 
-        $excludePlaceholders = implode(',', array_fill(0, count($previsaoExcludeStatuses), '?'));
-        $faturadoStatus = addslashes($faturadoStatus);
-
         $sql = "
-            SELECT DATE_FORMAT(pv.data, '%Y-%m') as mes,
-                COALESCE(SUM(CASE WHEN pi.status = '{$faturadoStatus}' THEN pi.valor_total ELSE 0 END), 0) as faturado,
-                COALESCE(SUM(CASE WHEN pi.status NOT IN ({$excludePlaceholders}) THEN pi.valor_total ELSE 0 END), 0) as previsao
-            FROM pv
-            JOIN pv_item pi ON pi.pv_id = pv.id
-            WHERE pv.data IS NOT NULL {$filter}
-            GROUP BY DATE_FORMAT(pv.data, '%Y-%m')
+            SELECT mes,
+                COALESCE(SUM(emitido), 0) as emitido,
+                COALESCE(SUM(cobrado), 0) as cobrado
+            FROM (
+                SELECT DATE_FORMAT(pv.data, '%Y-%m') as mes,
+                    pi.valor_total as emitido,
+                    0 as cobrado
+                FROM pv
+                JOIN pv_item pi ON pi.pv_id = pv.id
+                WHERE pi.status = ?
+                  AND pv.data IS NOT NULL {$filter}
+
+                UNION ALL
+
+                SELECT pv.ciclo as mes,
+                    0 as emitido,
+                    pi.valor_total as cobrado
+                FROM pv
+                JOIN pv_item pi ON pi.pv_id = pv.id
+                WHERE pi.status = ?
+                  AND pv.ciclo IS NOT NULL
+                  AND pv.ciclo != '' {$filter}
+            ) t
+            GROUP BY mes
             ORDER BY mes ASC
         ";
 
-        $allParams = array_merge($params, array_values($previsaoExcludeStatuses));
-        $allTypes = $types . str_repeat('s', count($previsaoExcludeStatuses));
+        $allParams = array_merge([$faturadoStatus], $params, [$faturadoStatus], $params);
+        $allTypes = 's' . $types . 's' . $types;
 
         $result = $this->executePreparedQuery($sql, $allParams, $allTypes);
         return $result->fetch_all(MYSQLI_ASSOC);

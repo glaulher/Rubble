@@ -212,8 +212,8 @@ export function renderPvFinancialChart(data) {
   if (!ctx || !data || data.length === 0) return;
 
   const labels = data.map((d) => d.mes);
-  const faturado = data.map((d) => parseFloat(d.faturado));
-  const previsao = data.map((d) => parseFloat(d.previsao));
+  const emitido = data.map((d) => parseFloat(d.emitido ?? d.faturado ?? 0));
+  const cobrado = data.map((d) => parseFloat(d.cobrado ?? d.previsao ?? 0));
 
   const chart = new Chart(ctx, {
     type: 'bar',
@@ -221,8 +221,8 @@ export function renderPvFinancialChart(data) {
       labels,
       datasets: [
         {
-          label: 'Faturado',
-          data: faturado,
+          label: 'Emitido (Data PV)',
+          data: emitido,
           backgroundColor: function(context) {
             const c = context.chart;
             if (!c.chartArea) return '#0ea5e9';
@@ -234,8 +234,8 @@ export function renderPvFinancialChart(data) {
           borderRadius: 4,
         },
         {
-          label: 'Previsão',
-          data: previsao,
+          label: 'Cobrado (Ciclo)',
+          data: cobrado,
           backgroundColor: function(context) {
             const c = context.chart;
             if (!c.chartArea) return '#8b5cf6';
@@ -262,8 +262,8 @@ export function renderPvFinancialChart(data) {
             generateLabels: (chart) => {
               const c = pvChartColors();
               return [
-                { text: 'Faturado', fillStyle: '#163369', strokeStyle: '#163369', lineWidth: 0, datasetIndex: 0, fontColor: c.label },
-                { text: 'Previsão', fillStyle: '#8b5cf6', strokeStyle: '#8b5cf6', lineWidth: 0, datasetIndex: 1, fontColor: c.label },
+                { text: 'Emitido (Data PV)', fillStyle: '#163369', strokeStyle: '#163369', lineWidth: 0, datasetIndex: 0, fontColor: c.label },
+                { text: 'Cobrado (Ciclo)', fillStyle: '#8b5cf6', strokeStyle: '#8b5cf6', lineWidth: 0, datasetIndex: 1, fontColor: c.label },
               ];
             },
           },
