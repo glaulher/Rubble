@@ -62,24 +62,44 @@
     </div>
 
     <!-- Status Cards Row -->
-    <div class="grid grid-cols-1 md:grid-cols-5 gap-4 mb-10">
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4 mb-10">
       <div
-        id="pvCardCanceladosNegados"
+        id="pvCardCancelados"
         class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 hidden"
       >
         <p class="text-xs font-medium text-slate-500 uppercase tracking-wide">
-          Cancelados / Negados
+          Cancelados
         </p>
         <p class="text-2xl font-light text-gray-600 mt-1">
           R$
-          <span id="pvCanceladosNegadosVal">0,00</span>
+          <span id="pvCanceladosVal">0,00</span>
         </p>
         <p class="text-sm text-slate-500 mt-0.5">
-          <span id="pvCanceladosNegados">0</span>
+          <span id="pvCanceladosCount">0</span>
           PVs
         </p>
         <div class="mt-2" style="height: 40px">
-          <canvas id="pvSparkCanceladosNegados"></canvas>
+          <canvas id="pvSparkCancelados"></canvas>
+        </div>
+      </div>
+
+      <div
+        id="pvCardNegados"
+        class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 hidden"
+      >
+        <p class="text-xs font-medium text-slate-500 uppercase tracking-wide">
+          Negados
+        </p>
+        <p class="text-2xl font-light text-red-600 mt-1">
+          R$
+          <span id="pvNegadosVal">0,00</span>
+        </p>
+        <p class="text-sm text-red-600 mt-0.5">
+          <span id="pvNegadosCount">0</span>
+          PVs
+        </p>
+        <div class="mt-2" style="height: 40px">
+          <canvas id="pvSparkNegados"></canvas>
         </div>
       </div>
 

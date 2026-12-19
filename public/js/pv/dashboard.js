@@ -124,7 +124,8 @@ export function renderPvStatusCards(data) {
   const totalValue = data.statusTotalValue || 1;
 
   const cardConfig = {
-    cancelados_negados: { el: 'pvCardCanceladosNegados', valueEl: 'pvCanceladosNegadosVal', sparkEl: 'pvSparkCanceladosNegados', color: '#6b7280', type: 'value' },
+    cancelados: { el: 'pvCardCancelados', valueEl: 'pvCanceladosVal', sparkEl: 'pvSparkCancelados', color: '#6b7280', type: 'value' },
+    negados: { el: 'pvCardNegados', valueEl: 'pvNegadosVal', sparkEl: 'pvSparkNegados', color: '#dc2626', type: 'value' },
     scm_aprovado: { el: 'pvCardScmAprovado', valueEl: 'pvScmAprovado', sparkEl: 'pvSparkScmAprovado', color: '#06b6d4', type: 'value' },
     sem_aprovacao: { el: 'pvCardSemAprovacao', valueEl: 'pvSemAprovacao', sparkEl: 'pvSparkSemAprovacao', color: '#d97706', type: 'value' },
     aprovado_exec_aquisicao: { el: 'pvCardAprovadoExec', valueEl: 'pvAprovadoExecVal', sparkEl: 'pvSparkAprovadoExec', color: '#16a34a', type: 'value' },
@@ -148,8 +149,12 @@ export function renderPvStatusCards(data) {
 
     renderMiniBar(cfg.sparkEl, b.type === 'count' ? b.count : b.value, totalValue, cfg.color);
 
-    if (b.key === 'cancelados_negados') {
-      const el = document.getElementById('pvCanceladosNegados');
+    if (b.key === 'cancelados') {
+      const el = document.getElementById('pvCanceladosCount');
+      if (el) el.textContent = b.count;
+    }
+    if (b.key === 'negados') {
+      const el = document.getElementById('pvNegadosCount');
       if (el) el.textContent = b.count;
     }
 

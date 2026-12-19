@@ -19,7 +19,6 @@ class PvDashboardServiceTest extends TestCase
         $repo->method('listLocations')->willReturn([]);
         $repo->method('totalPvCount')->willReturn(0);
         $repo->method('totalPvValue')->willReturn(0.0);
-        $repo->method('topEquipment')->willReturn([]);
 
         $repo->expects($this->once())
             ->method('financialByMonth')
@@ -27,8 +26,17 @@ class PvDashboardServiceTest extends TestCase
             ->willReturn([]);
 
         $repo->expects($this->once())
-            ->method('topLocations')
+            ->method('listApprovedLocationItems')
             ->with(null, null, null, PvDashboardService::APPROVED_STATUS)
+            ->willReturn([]);
+
+        $repo->expects($this->once())
+            ->method('listEquipmentItems')
+            ->with(null, null, null)
+            ->willReturn([]);
+
+        $repo->expects($this->once())
+            ->method('listEquipmentSiteAliases')
             ->willReturn([]);
 
         $repo->expects($this->once())
@@ -56,8 +64,8 @@ class PvDashboardServiceTest extends TestCase
         $repo->method('financialByMonth')->willReturn([
             ['mes' => '2026-01', 'faturado' => '30000.00', 'previsao' => '10000.00'],
         ]);
-        $repo->method('topLocations')->willReturn([
-            ['local' => 'RJOEN', 'totalValue' => '25000.00', 'pvCount' => 5],
+        $repo->method('listApprovedLocationItems')->willReturn([
+            ['pv_id' => 1, 'local' => 'RJOEN', 'descricao' => '', 'valor_total' => '25000.00'],
         ]);
         $repo->method('topMaterials')->willReturn([
             ['descricao_lpu' => 'Parafuso', 'descricao' => '', 'quantidade' => '10', 'valorTotal' => '500.00'],
@@ -65,9 +73,10 @@ class PvDashboardServiceTest extends TestCase
         $repo->method('topServices')->willReturn([
             ['descricao_lpu' => 'Manutenção', 'descricao' => '', 'quantidade' => '2', 'valorTotal' => '3000.00'],
         ]);
-        $repo->method('topEquipment')->willReturn([
-            ['equipamento' => 'WM 01', 'local' => 'RSDDTC', 'totalValue' => '15000.00'],
+        $repo->method('listEquipmentItems')->willReturn([
+            ['pv_id' => 2, 'pv_local' => 'RSDDTC', 'equipamento' => 'WM 01', 'equipamento_local' => 'RSDDTC', 'descricao' => '', 'valor_total' => '15000.00'],
         ]);
+        $repo->method('listEquipmentSiteAliases')->willReturn([]);
         $repo->method('pvByMonth')->willReturn([
             ['mes' => '2026-01', 'total' => 8],
         ]);
@@ -91,7 +100,7 @@ class PvDashboardServiceTest extends TestCase
         $this->assertEquals(8, $result['totals']['totalPvCount']);
         $this->assertEquals(50000.00, $result['totals']['totalFaturado']);
         $this->assertEquals(20000.00, $result['totals']['totalPrevisao']);
-        $this->assertCount(5, $result['statusBreakdown']);
+        $this->assertCount(6, $result['statusBreakdown']);
     }
 
     public function testGetStatsGrouping(): void
@@ -100,20 +109,21 @@ class PvDashboardServiceTest extends TestCase
 
         $repo->method('statusCounts')->willReturn([
             ['status' => 'scm aprovado', 'count' => 5, 'totalValue' => '50000.00'],
-            ['status' => 'cancelado', 'count' => 2, 'totalValue' => '0.00'],
-            ['status' => 'scm negado', 'count' => 1, 'totalValue' => '0.00'],
+            ['status' => 'cancelado', 'count' => 2, 'totalValue' => '1200.00'],
+            ['status' => 'scm negado', 'count' => 1, 'totalValue' => '350.00'],
             ['status' => 'aprovado aquisição/serviço', 'count' => 3, 'totalValue' => '20000.00'],
             ['status' => 'aguardando envio', 'count' => 4, 'totalValue' => '8000.00'],
         ]);
         $repo->method('financialByMonth')->willReturn([]);
-        $repo->method('topLocations')->willReturn([]);
+        $repo->method('listApprovedLocationItems')->willReturn([]);
         $repo->method('topMaterials')->willReturn([]);
         $repo->method('topServices')->willReturn([]);
-        $repo->method('topEquipment')->willReturn([]);
+        $repo->method('listEquipmentItems')->willReturn([]);
+        $repo->method('listEquipmentSiteAliases')->willReturn([]);
         $repo->method('pvByMonth')->willReturn([]);
         $repo->method('listLocations')->willReturn([]);
         $repo->method('totalPvCount')->willReturn(15);
-        $repo->method('totalPvValue')->willReturn(78000.00);
+        $repo->method('totalPvValue')->willReturn(79550.00);
 
         $service = new PvDashboardService($repo);
         $result = $service->getStats();
@@ -126,23 +136,30 @@ class PvDashboardServiceTest extends TestCase
         $this->assertEquals(5, $scmAprovado['count']);
 
         $cancelados = $breakdown[1];
-        $this->assertEquals('cancelados_negados', $cancelados['key']);
-        $this->assertEquals(3, $cancelados['count']);
+        $this->assertEquals('cancelados', $cancelados['key']);
+        $this->assertEquals(1200.00, $cancelados['value']);
+        $this->assertEquals(2, $cancelados['count']);
         $this->assertEquals('value', $cancelados['type']);
 
-        $aprovadoExec = $breakdown[2];
+        $negados = $breakdown[2];
+        $this->assertEquals('negados', $negados['key']);
+        $this->assertEquals(350.00, $negados['value']);
+        $this->assertEquals(1, $negados['count']);
+        $this->assertEquals('value', $negados['type']);
+
+        $aprovadoExec = $breakdown[3];
         $this->assertEquals('aprovado_exec_aquisicao', $aprovadoExec['key']);
         $this->assertEquals(20000.00, $aprovadoExec['value']);
         $this->assertEquals(3, $aprovadoExec['count']);
 
-        $semAprovacao = $breakdown[3];
+        $semAprovacao = $breakdown[4];
         $this->assertEquals('sem_aprovacao', $semAprovacao['key']);
         $this->assertEquals(8000.00, $semAprovacao['value']);
         $this->assertEquals(4, $semAprovacao['count']);
 
-        $totalGeral = $breakdown[4];
+        $totalGeral = $breakdown[5];
         $this->assertEquals('total_geral', $totalGeral['key']);
-        $this->assertEquals(78000.00, $totalGeral['value']);
+        $this->assertEquals(79550.00, $totalGeral['value']);
         $this->assertEquals(15, $totalGeral['count']);
 
         $this->assertEquals(50000.00, $result['totals']['totalFaturado']);
@@ -159,10 +176,11 @@ class PvDashboardServiceTest extends TestCase
             ['status' => 'scm aprovado', 'count' => 2, 'totalValue' => '30000.00'],
         ]);
         $repo->method('financialByMonth')->willReturn([]);
-        $repo->method('topLocations')->willReturn([]);
+        $repo->method('listApprovedLocationItems')->willReturn([]);
         $repo->method('topMaterials')->willReturn([]);
         $repo->method('topServices')->willReturn([]);
-        $repo->method('topEquipment')->willReturn([]);
+        $repo->method('listEquipmentItems')->willReturn([]);
+        $repo->method('listEquipmentSiteAliases')->willReturn([]);
         $repo->method('pvByMonth')->willReturn([]);
         $repo->method('listLocations')->willReturn([]);
         $repo->method('totalPvCount')->willReturn(5);

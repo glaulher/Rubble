@@ -3,6 +3,7 @@ import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import {
   renderPvFinancialChart,
+  renderPvStatusCards,
   destroyPvCharts,
   createEmitidoGradient,
   createCobradoGradient,
@@ -105,5 +106,31 @@ describe('PV Dashboard - Emissão vs Cobrança por Mês (SCM Aprovado)', () => {
       [100, 10, 20, 12],
       [230, 10, 20, 12],
     ]);
+  });
+
+  it('renders separate Cancelados and Negados status cards with individual values and counts', () => {
+    globalThis.Chart = class {
+      constructor() {}
+      destroy() {}
+    };
+
+    expect(dashboardViewHtml).toContain('id="pvCardCancelados"');
+    expect(dashboardViewHtml).toContain('id="pvCardNegados"');
+    expect(dashboardViewHtml).not.toContain('id="pvCardCanceladosNegados"');
+
+    renderPvStatusCards({
+      statusTotalValue: 10000,
+      statusBreakdown: [
+        { key: 'cancelados', label: 'Cancelados', value: 1500, count: 2, type: 'value' },
+        { key: 'negados', label: 'Negados', value: 900, count: 3, type: 'value' },
+      ],
+    });
+
+    expect(document.getElementById('pvCanceladosVal').textContent).toBe('1.500,00');
+    expect(document.getElementById('pvCanceladosCount').textContent).toBe('2');
+    expect(document.getElementById('pvNegadosVal').textContent).toBe('900,00');
+    expect(document.getElementById('pvNegadosCount').textContent).toBe('3');
+    expect(document.getElementById('pvCardCancelados').classList.contains('hidden')).toBe(false);
+    expect(document.getElementById('pvCardNegados').classList.contains('hidden')).toBe(false);
   });
 });

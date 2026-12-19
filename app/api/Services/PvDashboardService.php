@@ -20,9 +20,14 @@ class PvDashboardService
             'statuses' => ['SCM aprovado'],
             'type' => 'value',
         ],
-        'cancelados_negados' => [
-            'label' => 'Cancelados / Negados',
-            'statuses' => ['Cancelado', 'SCM negado'],
+        'cancelados' => [
+            'label' => 'Cancelados',
+            'statuses' => ['Cancelado'],
+            'type' => 'value',
+        ],
+        'negados' => [
+            'label' => 'Negados',
+            'statuses' => ['SCM negado'],
             'type' => 'value',
         ],
         'aprovado_exec_aquisicao' => [
@@ -55,10 +60,12 @@ class PvDashboardService
             $periodStart, $periodEnd, $location,
             self::FATURADO_STATUS, self::PREVISAO_EXCLUDE_STATUSES
         );
-        $topLocations = $this->repository->topLocations(
+        $siteAliases = $this->repository->listEquipmentSiteAliases();
+        $locationItems = $this->repository->listApprovedLocationItems(
             $periodStart, $periodEnd, $location,
             self::APPROVED_STATUS
         );
+        $topLocations = self::aggregateTopLocations($locationItems, $siteAliases, 10, $location);
         $topMaterials = $this->repository->topMaterials(
             $periodStart, $periodEnd, $location,
             self::MATERIAL_LPU_ORIGINS
@@ -67,7 +74,8 @@ class PvDashboardService
             $periodStart, $periodEnd, $location,
             self::SERVICE_LPU_ORIGINS
         );
-        $topEquipment = $this->repository->topEquipment($periodStart, $periodEnd, $location);
+        $equipmentItems = $this->repository->listEquipmentItems($periodStart, $periodEnd, $location);
+        $topEquipment = self::aggregateTopEquipment($equipmentItems, $siteAliases, 10, $location);
         $pvByMonth = $this->repository->pvByMonth($periodStart, $periodEnd, $location);
         $locations = $this->repository->listLocations();
 
@@ -138,5 +146,241 @@ class PvDashboardService
             'pvByMonth' => $pvByMonth,
             'locations' => $locations,
         ];
+    }
+
+    /**
+     * Extract canonical site name from item description using known equipment aliases and site-code patterns.
+     *
+     * @param array<int, array<string, mixed>> $siteAliases
+     */
+    public static function extractSiteFromDescription(?string $description, array $siteAliases = []): ?string
+    {
+        $normalized = self::normalizeSearchText((string) $description);
+        if ($normalized === '') {
+            return null;
+        }
+
+        $aliasMap = self::buildSiteAliasMap($siteAliases);
+        foreach ($aliasMap as $aliasUpper => $canonicalLocal) {
+            if (preg_match('/(?<![A-Z0-9])' . preg_quote($aliasUpper, '/') . '(?![A-Z0-9])/', $normalized)) {
+                return $canonicalLocal;
+            }
+        }
+
+        if (preg_match('/\b([A-Z]{2,5}\d{0,3}DTC)\b/', $normalized, $m)) {
+            return $m[1];
+        }
+
+        if (preg_match('/\b((?:RJO|VTA|MCE|NRI|RSD|TNG|BGU|SGO|SEA|TRL|PTS|VVA|CPD|CPS)[A-Z0-9]{2,5})\b/', $normalized, $m)) {
+            return $m[1];
+        }
+
+        if (preg_match('/(?:^|\s-\s)\s*([A-Z]{3}-[A-Z]{2})\s*$/', $normalized, $m)) {
+            return $m[1];
+        }
+
+        return null;
+    }
+
+    /**
+     * Extract normalized machine identifier from item description (e.g., SELF 04, WM 01, IN-ROW 01).
+     */
+    public static function extractEquipmentFromDescription(?string $description): ?string
+    {
+        $normalized = self::normalizeSearchText((string) $description);
+        if ($normalized === '') {
+            return null;
+        }
+
+        $paddedPatterns = [
+            ['/\bSELF\s*-?\s*SPLIT\s*-?\s*(\d{1,2})\b/', 'SELF SPLIT'],
+            ['/\bSELF\s*-?\s*CONTAINED\s*-?\s*(\d{1,2})\b/', 'SELF CONTAINED'],
+            ['/\bSPLIT\s+BUILT\s+IN\s*-?\s*(\d{1,2})\b/', 'SPLIT BUILT IN'],
+            ['/\b(?:SPLIT\s+)?STULZ\s*-?\s*(\d{1,2})\b/', 'STULZ'],
+            ['/\bIN[\s-]*ROW\s*-?\s*(\d{1,2})\b/', 'IN-ROW'],
+            ['/\bSELF\s*-?\s*(\d{1,2})\b/', 'SELF'],
+            ['/\bSPLIT\s*-?\s*(\d{1,2})\b/', 'SPLIT'],
+            ['/\bWM\s*-?\s*(\d{1,2})\b/', 'WM'],
+            ['/\bACJ?\s*-?\s*(\d{1,2})\b/', 'ACJ'],
+        ];
+
+        foreach ($paddedPatterns as [$regex, $label]) {
+            if (preg_match($regex, $normalized, $m)) {
+                return $label . ' ' . str_pad((string) ((int) $m[1]), 2, '0', STR_PAD_LEFT);
+            }
+        }
+
+        if (preg_match('/\bCHILLER\s*-?\s*(\d{1,2})\b/', $normalized, $m)) {
+            return 'CHILLER ' . (int) $m[1];
+        }
+
+        if (preg_match('/\bMAQUINA\s*-?\s*(\d{1,2})\b/', $normalized, $m)) {
+            return 'MÁQUINA ' . (int) $m[1];
+        }
+
+        return null;
+    }
+
+    /**
+     * Aggregate Pareto top locations, extracting site from item description for Fornecimento PVs
+     * and ignoring items where no site can be resolved.
+     *
+     * @param array<int, array<string, mixed>> $rows
+     * @param array<int, array<string, mixed>> $siteAliases
+     * @return array<int, array<string, mixed>>
+     */
+    public static function aggregateTopLocations(array $rows, array $siteAliases = [], int $limit = 10, ?string $locationFilter = null): array
+    {
+        $totals = [];
+        $pvSets = [];
+
+        foreach ($rows as $row) {
+            $rawLocal = trim((string) ($row['local'] ?? ''));
+            $isFornecimento = $rawLocal === '' || strcasecmp($rawLocal, 'Fornecimento') === 0;
+            $site = $isFornecimento
+                ? self::extractSiteFromDescription((string) ($row['descricao'] ?? ''), $siteAliases)
+                : $rawLocal;
+
+            if ($site === null || $site === '') {
+                continue;
+            }
+            if ($locationFilter !== null && $locationFilter !== '' && strcasecmp($site, $locationFilter) !== 0) {
+                continue;
+            }
+
+            $totals[$site] = ($totals[$site] ?? 0.0) + (float) ($row['valor_total'] ?? 0);
+            $pvId = (int) ($row['pv_id'] ?? 0);
+            if ($pvId > 0) {
+                $pvSets[$site][$pvId] = true;
+            }
+        }
+
+        arsort($totals);
+        $result = [];
+        foreach (array_slice($totals, 0, $limit, true) as $site => $value) {
+            $result[] = [
+                'local' => $site,
+                'totalValue' => round($value, 2),
+                'pvCount' => isset($pvSets[$site]) ? count($pvSets[$site]) : 0,
+            ];
+        }
+        return $result;
+    }
+
+    /**
+     * Aggregate top equipment, extracting machine and site from item description for N/A or Fornecimento PVs
+     * and ignoring items where machine or site cannot be resolved.
+     *
+     * @param array<int, array<string, mixed>> $rows
+     * @param array<int, array<string, mixed>> $siteAliases
+     * @return array<int, array<string, mixed>>
+     */
+    public static function aggregateTopEquipment(array $rows, array $siteAliases = [], int $limit = 10, ?string $locationFilter = null): array
+    {
+        $grouped = [];
+
+        foreach ($rows as $row) {
+            $rawLocal = trim((string) ($row['pv_local'] ?? $row['equipamento_local'] ?? ''));
+            $isFornecimento = $rawLocal === '' || strcasecmp($rawLocal, 'Fornecimento') === 0;
+            $site = $isFornecimento
+                ? self::extractSiteFromDescription((string) ($row['descricao'] ?? ''), $siteAliases)
+                : $rawLocal;
+
+            if ($site === null || $site === '') {
+                continue;
+            }
+            if ($locationFilter !== null && $locationFilter !== '' && strcasecmp($site, $locationFilter) !== 0) {
+                continue;
+            }
+
+            $rawEquip = trim((string) ($row['equipamento'] ?? ''));
+            $isNaEquip = $rawEquip === '' || strcasecmp($rawEquip, 'N/A') === 0;
+            $equip = $isNaEquip
+                ? self::extractEquipmentFromDescription((string) ($row['descricao'] ?? ''))
+                : $rawEquip;
+
+            if ($equip === null || $equip === '') {
+                continue;
+            }
+
+            $key = $equip . '|' . $site;
+            if (!isset($grouped[$key])) {
+                $grouped[$key] = [
+                    'equipamento' => $equip,
+                    'local' => $site,
+                    'totalValue' => 0.0,
+                ];
+            }
+            $grouped[$key]['totalValue'] += (float) ($row['valor_total'] ?? 0);
+        }
+
+        usort($grouped, static fn (array $a, array $b): int => $b['totalValue'] <=> $a['totalValue']);
+        $sliced = array_slice($grouped, 0, $limit);
+        foreach ($sliced as &$entry) {
+            $entry['totalValue'] = round($entry['totalValue'], 2);
+        }
+        unset($entry);
+        return $sliced;
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $siteAliases
+     * @return array<string, string>
+     */
+    private static function buildSiteAliasMap(array $siteAliases): array
+    {
+        $map = [];
+        foreach ($siteAliases as $row) {
+            $canonical = trim((string) ($row['local'] ?? ''));
+            if ($canonical === '' || strcasecmp($canonical, 'Fornecimento') === 0) {
+                continue;
+            }
+
+            $candidates = [$canonical];
+            $localScm = trim((string) ($row['local_scm'] ?? ''));
+            if ($localScm !== '') {
+                $candidates[] = $localScm;
+            }
+            if (str_contains($canonical, ' - ')) {
+                foreach (explode(' - ', $canonical) as $part) {
+                    $part = trim($part);
+                    if ($part !== '') {
+                        $candidates[] = $part;
+                    }
+                }
+            }
+
+            foreach ($candidates as $cand) {
+                $norm = self::normalizeSearchText($cand);
+                if ($norm !== '') {
+                    $map[$norm] = $canonical;
+                    $compact = str_replace([' ', '-'], '', $norm);
+                    if (strlen($compact) >= 5) {
+                        $map[$compact] = $canonical;
+                    }
+                }
+            }
+        }
+
+        uksort($map, static fn (string $a, string $b): int => strlen($b) <=> strlen($a));
+        return $map;
+    }
+
+    private static function normalizeSearchText(string $text): string
+    {
+        $text = trim((string) preg_replace('/\s+/', ' ', $text));
+        if ($text === '') {
+            return '';
+        }
+        $ascii = strtr($text, [
+            'Á' => 'A', 'À' => 'A', 'Ã' => 'A', 'Â' => 'A',
+            'á' => 'a', 'à' => 'a', 'ã' => 'a', 'â' => 'a',
+            'É' => 'E', 'Ê' => 'E', 'é' => 'e', 'ê' => 'e',
+            'Í' => 'I', 'í' => 'i',
+            'Ó' => 'O', 'Ô' => 'O', 'Õ' => 'O', 'ó' => 'o', 'ô' => 'o', 'õ' => 'o',
+            'Ú' => 'U', 'Ü' => 'U', 'ú' => 'u', 'ü' => 'u',
+            'Ç' => 'C', 'ç' => 'c',
+        ]);
+        return mb_strtoupper($ascii, 'UTF-8');
     }
 }

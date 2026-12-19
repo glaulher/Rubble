@@ -103,6 +103,84 @@ class PvDashboardRepository extends BaseRepository
         return $result->fetch_all(MYSQLI_ASSOC);
     }
 
+    private function buildFilterParamsWithoutLocation(?string $periodStart, ?string $periodEnd): array
+    {
+        $conditions = [];
+        $params = [];
+        $types = '';
+
+        if ($periodStart !== null && $periodStart !== '') {
+            $conditions[] = 'pv.data >= ?';
+            $params[] = $periodStart;
+            $types .= 's';
+        }
+        if ($periodEnd !== null && $periodEnd !== '') {
+            $conditions[] = 'pv.data <= ?';
+            $params[] = $periodEnd;
+            $types .= 's';
+        }
+
+        $clause = $conditions ? 'AND ' . implode(' AND ', $conditions) : '';
+        return [$clause, $params, $types];
+    }
+
+    private function buildLocationOrFornecimentoFilter(?string $location): array
+    {
+        if ($location === null || $location === '') {
+            return ['', [], ''];
+        }
+        return ["AND (pv.local = ? OR pv.local = 'Fornecimento')", [$location], 's'];
+    }
+
+    public function listEquipmentSiteAliases(): array
+    {
+        $sql = "SELECT DISTINCT local, local_scm
+                FROM equipamentos
+                WHERE local IS NOT NULL AND local != '' AND local != 'Fornecimento'";
+        $stmt = $this->safePrepare($sql);
+        $stmt->execute();
+        $result = $stmt->get_result();
+        return $result->fetch_all(MYSQLI_ASSOC);
+    }
+
+    public function listApprovedLocationItems(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null, string $approvedStatus = 'SCM aprovado'): array
+    {
+        [$dateFilter, $dateParams, $dateTypes] = $this->buildFilterParamsWithoutLocation($periodStart, $periodEnd);
+        [$locFilter, $locParams, $locTypes] = $this->buildLocationOrFornecimentoFilter($location);
+
+        $sql = "
+            SELECT pv.id as pv_id, pv.local, pi.descricao, pi.valor_total
+            FROM pv
+            JOIN pv_item pi ON pi.pv_id = pv.id
+            WHERE pi.status = ? {$dateFilter} {$locFilter}
+        ";
+
+        $allParams = array_merge([$approvedStatus], $dateParams, $locParams);
+        $allTypes = 's' . $dateTypes . $locTypes;
+        $result = $this->executePreparedQuery($sql, $allParams, $allTypes);
+        return $result->fetch_all(MYSQLI_ASSOC);
+    }
+
+    public function listEquipmentItems(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null): array
+    {
+        [$dateFilter, $dateParams, $dateTypes] = $this->buildFilterParamsWithoutLocation($periodStart, $periodEnd);
+        [$locFilter, $locParams, $locTypes] = $this->buildLocationOrFornecimentoFilter($location);
+
+        $sql = "
+            SELECT pv.id as pv_id, pv.local as pv_local, e.equipamento, e.local as equipamento_local,
+                   pi.descricao, pi.valor_total
+            FROM pv
+            JOIN equipamentos e ON e.id = pv.equipamento_id
+            JOIN pv_item pi ON pi.pv_id = pv.id
+            WHERE 1=1 {$dateFilter} {$locFilter}
+        ";
+
+        $allParams = array_merge($dateParams, $locParams);
+        $allTypes = $dateTypes . $locTypes;
+        $result = $this->executePreparedQuery($sql, $allParams, $allTypes);
+        return $result->fetch_all(MYSQLI_ASSOC);
+    }
+
     public function topLocations(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null, string $approvedStatus = 'SCM aprovado'): array
     {
         [$filter, $params, $types] = $this->buildFilterParams($periodStart, $periodEnd, $location);
