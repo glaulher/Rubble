@@ -32,7 +32,7 @@ class PvDashboardServiceTest extends TestCase
 
         $repo->expects($this->once())
             ->method('listEquipmentItems')
-            ->with(null, null, null)
+            ->with(null, null, null, PvDashboardService::APPROVED_STATUS)
             ->willReturn([]);
 
         $repo->expects($this->once())

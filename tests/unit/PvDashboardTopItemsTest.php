@@ -24,10 +24,25 @@ class PvDashboardTopItemsTest extends TestCase
         $this->conn->rollback();
     }
 
-    private function insertTestPv(string $numeroPv, string $local, string $data): int
+    private function insertTestPv(string $numeroPv, string $local, string $data, ?int $equipamentoId = null): int
     {
-        $stmt = $this->conn->prepare("INSERT INTO pv (numero_pv, data, ciclo, local) VALUES (?, ?, '2026-12', ?)");
-        $stmt->bind_param('sss', $numeroPv, $data, $local);
+        if ($equipamentoId === null) {
+            $stmt = $this->conn->prepare("INSERT INTO pv (numero_pv, data, ciclo, local) VALUES (?, ?, '2026-12', ?)");
+            $stmt->bind_param('sss', $numeroPv, $data, $local);
+        } else {
+            $stmt = $this->conn->prepare("INSERT INTO pv (numero_pv, data, ciclo, local, equipamento_id) VALUES (?, ?, '2026-12', ?, ?)");
+            $stmt->bind_param('sssi', $numeroPv, $data, $local, $equipamentoId);
+        }
+        $stmt->execute();
+        $id = (int) $stmt->insert_id;
+        $stmt->close();
+        return $id;
+    }
+
+    private function insertTestEquipment(string $local, string $equipamento): int
+    {
+        $stmt = $this->conn->prepare("INSERT INTO equipamentos (local, equipamento) VALUES (?, ?)");
+        $stmt->bind_param('ss', $local, $equipamento);
         $stmt->execute();
         $id = (int) $stmt->insert_id;
         $stmt->close();
@@ -40,13 +55,14 @@ class PvDashboardTopItemsTest extends TestCase
         string $descricaoLpu,
         string $descricao,
         float $quantidade,
-        float $valorTotal
+        float $valorTotal,
+        string $status = 'SCM aprovado'
     ): void {
         $stmt = $this->conn->prepare(
             "INSERT INTO pv_item (pv_id, lpu_origem, descricao_lpu, descricao, quantidade, valor_total, fatura, status)
-             VALUES (?, ?, ?, ?, ?, ?, 'lpu', 'SCM aprovado')"
+             VALUES (?, ?, ?, ?, ?, ?, 'lpu', ?)"
         );
-        $stmt->bind_param('isssdd', $pvId, $lpuOrigem, $descricaoLpu, $descricao, $quantidade, $valorTotal);
+        $stmt->bind_param('isssdds', $pvId, $lpuOrigem, $descricaoLpu, $descricao, $quantidade, $valorTotal, $status);
         $stmt->execute();
         $stmt->close();
     }
@@ -103,5 +119,22 @@ class PvDashboardTopItemsTest extends TestCase
         $this->assertSame('LIMPEZA QUIMICA AVULSA', $rows[1]['descricao_lpu']);
         $this->assertEquals(1.0, (float) $rows[1]['quantidade']);
         $this->assertEquals(2500.0, (float) $rows[1]['valorTotal']);
+    }
+
+    public function testListEquipmentItemsOnlyIncludesScmAprovado(): void
+    {
+        $equipId = $this->insertTestEquipment('TESTLOC_EQ', 'SELF TESTE 01');
+        $pvId = $this->insertTestPv('999804', 'TESTLOC_EQ', '2099-03-10', $equipId);
+
+        $this->insertTestPvItem($pvId, 'lpu_material_clima', 'ITEM APROVADO', 'Desc A', 1, 1500.00, 'SCM aprovado');
+        $this->insertTestPvItem($pvId, 'lpu_material_clima', 'ITEM NEGADO', 'Desc B', 1, 3000.00, 'SCM negado');
+        $this->insertTestPvItem($pvId, 'lpu_material_clima', 'ITEM PENDENTE', 'Desc C', 1, 5000.00, 'Aguardando envio');
+        $this->insertTestPvItem($pvId, 'lpu_material_clima', 'ITEM CANCELADO', 'Desc D', 1, 2000.00, 'Cancelado');
+
+        $rows = $this->repo->listEquipmentItems('2099-03-01', '2099-03-31', 'TESTLOC_EQ');
+
+        $this->assertCount(1, $rows);
+        $this->assertEquals(1500.0, (float) $rows[0]['valor_total']);
+        $this->assertSame('SCM aprovado', $rows[0]['status']);
     }
 }

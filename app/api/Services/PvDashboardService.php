@@ -66,8 +66,12 @@ class PvDashboardService
             self::APPROVED_STATUS
         );
         $mixedScmItems = $this->repository->listMixedScmItemsForDashboard($periodStart, $periodEnd, $location);
-        $scmItemsByCode = $this->loadScmItemsMap(array_merge($mixedScmItems, $locationItems));
-        $locationItems = self::filterApprovedLocationItems($locationItems, $scmItemsByCode);
+        $equipmentItems = $this->repository->listEquipmentItems(
+            $periodStart, $periodEnd, $location,
+            self::APPROVED_STATUS
+        );
+        $scmItemsByCode = $this->loadScmItemsMap(array_merge($mixedScmItems, $locationItems, $equipmentItems));
+        $locationItems = self::filterApprovedItems($locationItems, $scmItemsByCode);
         $topLocations = self::aggregateTopLocations($locationItems, $siteAliases, 10, $location);
         $topMaterials = $this->repository->topMaterials(
             $periodStart, $periodEnd, $location,
@@ -77,7 +81,7 @@ class PvDashboardService
             $periodStart, $periodEnd, $location,
             self::SERVICE_LPU_ORIGINS
         );
-        $equipmentItems = $this->repository->listEquipmentItems($periodStart, $periodEnd, $location);
+        $equipmentItems = self::filterApprovedItems($equipmentItems, $scmItemsByCode);
         $topEquipment = self::aggregateTopEquipment($equipmentItems, $siteAliases, 10, $location);
         $pvByMonth = $this->repository->pvByMonth($periodStart, $periodEnd, $location);
         $locations = $this->repository->listLocations();
@@ -414,14 +418,14 @@ class PvDashboardService
      * @param array<string, array<int, array<string, mixed>>> $scmItemsByCode
      * @return array<int, array<string, mixed>>
      */
-    private static function filterApprovedLocationItems(array $locationItems, array $scmItemsByCode): array
+    private static function filterApprovedItems(array $items, array $scmItemsByCode): array
     {
         if (empty($scmItemsByCode)) {
-            return $locationItems;
+            return $items;
         }
         $approvedLower = mb_strtolower(self::APPROVED_STATUS, 'UTF-8');
         $filtered = [];
-        foreach ($locationItems as $item) {
+        foreach ($items as $item) {
             $scm = trim((string) ($item['scm'] ?? ''));
             if ($scm !== '' && !empty($scmItemsByCode[$scm])) {
                 $resolved = ScmService::resolvePvItemStatusFromScmItems($item, $scmItemsByCode[$scm]);

@@ -224,22 +224,22 @@ class PvDashboardRepository extends BaseRepository
         return $grouped;
     }
 
-    public function listEquipmentItems(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null): array
+    public function listEquipmentItems(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null, string $approvedStatus = 'SCM aprovado'): array
     {
         [$dateFilter, $dateParams, $dateTypes] = $this->buildFilterParamsWithoutLocation($periodStart, $periodEnd);
         [$locFilter, $locParams, $locTypes] = $this->buildLocationOrFornecimentoFilter($location);
 
         $sql = "
             SELECT pv.id as pv_id, pv.local as pv_local, e.equipamento, e.local as equipamento_local,
-                   pi.descricao, pi.valor_total
+                   pi.lpu_origem, pi.numero_item, pi.descricao_lpu, pi.descricao, pi.fatura, pi.valor_total, pi.scm, pi.status
             FROM pv
             JOIN equipamentos e ON e.id = pv.equipamento_id
             JOIN pv_item pi ON pi.pv_id = pv.id
-            WHERE 1=1 {$dateFilter} {$locFilter}
+            WHERE pi.status = ? {$dateFilter} {$locFilter}
         ";
 
-        $allParams = array_merge($dateParams, $locParams);
-        $allTypes = $dateTypes . $locTypes;
+        $allParams = array_merge([$approvedStatus], $dateParams, $locParams);
+        $allTypes = 's' . $dateTypes . $locTypes;
         $result = $this->executePreparedQuery($sql, $allParams, $allTypes);
         return $result->fetch_all(MYSQLI_ASSOC);
     }

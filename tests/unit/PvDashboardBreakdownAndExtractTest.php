@@ -214,7 +214,36 @@ class PvDashboardBreakdownAndExtractTest extends TestCase
                 ['servico' => 'M-203 - conector', 'subtotal_execucao' => 277.16, 'status' => 'SCM negado'],
             ],
         ]);
-        $repo->method('listEquipmentItems')->willReturn([]);
+        $repo->method('listEquipmentItems')->willReturn([
+            [
+                'pv_id' => 90,
+                'pv_local' => 'MESQDTC',
+                'equipamento' => 'SELF SPLIT 04',
+                'equipamento_local' => 'MESQDTC',
+                'lpu_origem' => 'lpu_civil',
+                'numero_item' => 710,
+                'descricao_lpu' => 'M-710_RELE DE TEMPO',
+                'descricao' => null,
+                'fatura' => 'lpu',
+                'valor_total' => '521.06',
+                'scm' => '534856',
+                'status' => 'SCM aprovado',
+            ],
+            [
+                'pv_id' => 90,
+                'pv_local' => 'MESQDTC',
+                'equipamento' => 'SELF SPLIT 04',
+                'equipamento_local' => 'MESQDTC',
+                'lpu_origem' => 'lpu_civil',
+                'numero_item' => 203,
+                'descricao_lpu' => 'M-203_CONECTOR',
+                'descricao' => null,
+                'fatura' => 'lpu',
+                'valor_total' => '277.16',
+                'scm' => '534856',
+                'status' => 'SCM aprovado',
+            ],
+        ]);
         $repo->method('listEquipmentSiteAliases')->willReturn([]);
         $repo->method('topMaterials')->willReturn([]);
         $repo->method('topServices')->willReturn([]);
@@ -240,6 +269,7 @@ class PvDashboardBreakdownAndExtractTest extends TestCase
         $this->assertEqualsWithDelta(521.06, (float) $result['financialByMonth'][0]['emitido'], 0.01);
         $this->assertEqualsWithDelta(521.06, (float) $result['financialByMonth'][1]['cobrado'], 0.01);
         $this->assertEqualsWithDelta(521.06, $result['topLocations'][0]['totalValue'], 0.01);
+        $this->assertEqualsWithDelta(521.06, $result['topEquipment'][0]['totalValue'], 0.01);
     }
 
     public function testGetStatsDecrementsApprovedPvCountWhenAllItemsOfPvResolveToNegado(): void

@@ -30,6 +30,8 @@ describe('PV Dashboard - Emissão vs Cobrança por Mês (SCM Aprovado)', () => {
     expect(dashboardViewHtml).not.toContain('Faturamento vs Previsão por Mês');
     expect(dashboardViewHtml).toContain('Locais que mais Faturam');
     expect(dashboardViewHtml).not.toContain('Pareto — Locais que mais Faturam');
+    expect(dashboardViewHtml).toContain('Equipamentos que mais Geraram Receita');
+    expect(dashboardViewHtml).not.toContain('Equipamentos que mais Geraram PV');
   });
 
   it('renders emitido (pv.data) and cobrado (pv.ciclo) series in renderPvFinancialChart', () => {
