@@ -418,6 +418,8 @@ describe('PV Dashboard - Emissão vs Cobrança por Mês (SCM Aprovado)', () => {
     expect(htmlLight).toContain('FLPU');
     expect(htmlLight).not.toContain('<img src=x onerror=alert(1)>');
     expect(htmlLight).toContain('R$ 1.500,00');
+    expect(htmlLight).not.toContain('<tfoot>');
+    expect(htmlLight).toContain('<tr class="total-row">');
 
     const htmlDark = buildPvDashboardPrintHtml({ statusBreakdown: [], itemsTable: [] }, { isDark: true });
     expect(htmlDark).toContain('linear-gradient(90deg, #0f1117, #1c013c, #28005b)');

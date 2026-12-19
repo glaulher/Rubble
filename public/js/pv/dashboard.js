@@ -834,17 +834,15 @@ export function buildPvDashboardPrintHtml(data, options = {}) {
         `;
       }).join('');
 
-  const footHtml = items.length === 0
+  const totalRowHtml = items.length === 0
     ? ''
     : `
-      <tfoot>
-        <tr>
-          <td colspan="3">Total Geral (${items.length} itens)</td>
-          <td class="num">${pvFormatQuantity(sumQty)}</td>
-          <td class="num">—</td>
-          <td class="num strong">R$ ${pvFormatCurrency(sumTotal)}</td>
-        </tr>
-      </tfoot>
+      <tr class="total-row">
+        <td colspan="3">Total Geral (${items.length} itens)</td>
+        <td class="num">${pvFormatQuantity(sumQty)}</td>
+        <td class="num">—</td>
+        <td class="num strong">R$ ${pvFormatCurrency(sumTotal)}</td>
+      </tr>
     `;
 
   return `<!DOCTYPE html>
@@ -885,7 +883,7 @@ export function buildPvDashboardPrintHtml(data, options = {}) {
     tbody tr:nth-child(even){background:${tableEvenBg}}
     td{padding:6px 8px;color:${textPrimary};vertical-align:top}
     td.strong{font-weight:600}
-    tfoot td{background:${tableHeadBg};color:${titleColor};padding:7px 8px;font-weight:700;border-top:1px solid ${tableRowBorder}}
+    tr.total-row td{background:${tableHeadBg};color:${titleColor};padding:7px 8px;font-weight:700;border-top:1px solid ${tableRowBorder}}
     .badge{display:inline-block;padding:2px 7px;border-radius:999px;font-size:9px;font-weight:700}
     .badge-lpu{background:${isDark ? 'rgba(14,165,233,0.2)' : '#e0f2fe'};color:${isDark ? '#38bdf8' : '#075985'}}
     .badge-flpu{background:${isDark ? 'rgba(217,70,239,0.2)' : '#fae8ff'};color:${isDark ? '#e879f9' : '#86198f'}}
@@ -928,8 +926,7 @@ export function buildPvDashboardPrintHtml(data, options = {}) {
               <th class="num">Total</th>
             </tr>
           </thead>
-          <tbody>${rowsHtml}</tbody>
-          ${footHtml}
+          <tbody>${rowsHtml}${totalRowHtml}</tbody>
         </table>
       </div>
     </div>
