@@ -70,7 +70,11 @@ class PvDashboardService
             $periodStart, $periodEnd, $location,
             self::APPROVED_STATUS
         );
-        $scmItemsByCode = $this->loadScmItemsMap(array_merge($mixedScmItems, $locationItems, $equipmentItems));
+        $approvedDashboardItems = $this->repository->listApprovedDashboardItems(
+            $periodStart, $periodEnd, $location,
+            self::APPROVED_STATUS
+        );
+        $scmItemsByCode = $this->loadScmItemsMap(array_merge($mixedScmItems, $locationItems, $equipmentItems, $approvedDashboardItems));
         $locationItems = self::filterApprovedItems($locationItems, $scmItemsByCode);
         $topLocations = self::aggregateTopLocations($locationItems, $siteAliases, 10, $location);
         $topMaterials = $this->repository->topMaterials(
@@ -83,6 +87,8 @@ class PvDashboardService
         );
         $equipmentItems = self::filterApprovedItems($equipmentItems, $scmItemsByCode);
         $topEquipment = self::aggregateTopEquipment($equipmentItems, $siteAliases, 10, $location);
+        $approvedDashboardItems = self::filterApprovedItems($approvedDashboardItems, $scmItemsByCode);
+        $itemsTable = self::aggregateApprovedItemsTable($approvedDashboardItems);
         $pvByMonth = $this->repository->pvByMonth($periodStart, $periodEnd, $location);
         $locations = $this->repository->listLocations();
 
@@ -154,7 +160,69 @@ class PvDashboardService
             'topEquipment' => $topEquipment,
             'pvByMonth' => $pvByMonth,
             'locations' => $locations,
+            'itemsTable' => $itemsTable,
         ];
+    }
+
+    /**
+     * Aggregate approved PV items for the dashboard detail table (LPU vs FLPU).
+     *
+     * @param array<int, array<string, mixed>> $rows
+     * @return array<int, array<string, mixed>>
+     */
+    public static function aggregateApprovedItemsTable(array $rows): array
+    {
+        $grouped = [];
+
+        foreach ($rows as $row) {
+            $tipo = strcasecmp(trim((string) ($row['fatura'] ?? '')), 'flpu') === 0 ? 'FLPU' : 'LPU';
+            $rawNum = (int) ($row['numero_item'] ?? 0);
+            $numeroItem = ($tipo === 'FLPU' || $rawNum <= 0) ? '' : (string) $rawNum;
+
+            $nome = trim((string) ($row['descricao_lpu'] ?? ''));
+            if ($nome === '') {
+                $nome = trim((string) ($row['descricao'] ?? ''));
+            }
+            if ($nome === '') {
+                continue;
+            }
+
+            $qty = (float) ($row['quantidade'] ?? 0);
+            $total = (float) ($row['valor_total'] ?? 0);
+            $unitPrice = $qty > 0 ? round($total / $qty, 2) : round((float) ($row['valor'] ?? 0), 2);
+
+            $key = $tipo . '|' . $numeroItem . '|' . mb_strtolower($nome, 'UTF-8') . '|' . number_format($unitPrice, 2, '.', '');
+            if (!isset($grouped[$key])) {
+                $grouped[$key] = [
+                    'tipo' => $tipo,
+                    'numeroItem' => $numeroItem,
+                    'nome' => $nome,
+                    'quantidade' => 0.0,
+                    'valorUnitario' => $unitPrice,
+                    'valorTotal' => 0.0,
+                ];
+            }
+            $grouped[$key]['quantidade'] += $qty;
+            $grouped[$key]['valorTotal'] += $total;
+        }
+
+        $result = array_values($grouped);
+        foreach ($result as &$entry) {
+            $entry['quantidade'] = round($entry['quantidade'], 2);
+            $entry['valorTotal'] = round($entry['valorTotal'], 2);
+        }
+        unset($entry);
+
+        usort($result, static function (array $a, array $b): int {
+            $cmp = $b['valorTotal'] <=> $a['valorTotal'];
+            if ($cmp !== 0) {
+                return $cmp;
+            }
+            $cmpQty = $b['quantidade'] <=> $a['quantidade'];
+            return $cmpQty !== 0 ? $cmpQty : strcasecmp($a['nome'], $b['nome']);
+        });
+
+        return $result;
     }
 
     /**

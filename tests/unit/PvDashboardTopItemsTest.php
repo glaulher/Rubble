@@ -143,4 +143,19 @@ class PvDashboardTopItemsTest extends TestCase
         $this->assertEquals(1500.0, (float) $rows[0]['valor_total']);
         $this->assertSame('SCM aprovado', $rows[0]['status']);
     }
+
+    public function testListApprovedDashboardItemsOnlyReturnsScmAprovadoRows(): void
+    {
+        $pvId = $this->insertTestPv('999805', 'TESTLOC_TBL', '2099-04-10');
+
+        $this->insertTestPvItem($pvId, 'lpu_material_clima', 'FILTRO APROVADO', 'Desc A', 4, 400.00, 'SCM aprovado');
+        $this->insertTestPvItem($pvId, 'lpu_material_clima', 'FILTRO NEGADO', 'Desc B', 2, 200.00, 'SCM negado');
+        $this->insertTestPvItem($pvId, 'lpu_material_clima', 'FILTRO PENDENTE', 'Desc C', 3, 300.00, 'Aguardando envio');
+
+        $rows = $this->repo->listApprovedDashboardItems('2099-04-01', '2099-04-30', 'TESTLOC_TBL');
+
+        $this->assertCount(1, $rows);
+        $this->assertSame('FILTRO APROVADO', $rows[0]['descricao_lpu']);
+        $this->assertSame('SCM aprovado', $rows[0]['status']);
+    }
 }

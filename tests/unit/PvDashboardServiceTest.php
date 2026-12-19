@@ -31,6 +31,11 @@ class PvDashboardServiceTest extends TestCase
             ->willReturn([]);
 
         $repo->expects($this->once())
+            ->method('listApprovedDashboardItems')
+            ->with(null, null, null, PvDashboardService::APPROVED_STATUS)
+            ->willReturn([]);
+
+        $repo->expects($this->once())
             ->method('listEquipmentItems')
             ->with(null, null, null, PvDashboardService::APPROVED_STATUS)
             ->willReturn([]);
@@ -96,6 +101,7 @@ class PvDashboardServiceTest extends TestCase
         $this->assertArrayHasKey('topEquipment', $result);
         $this->assertArrayHasKey('pvByMonth', $result);
         $this->assertArrayHasKey('locations', $result);
+        $this->assertArrayHasKey('itemsTable', $result);
         $this->assertArrayHasKey('totals', $result);
         $this->assertEquals(8, $result['totals']['totalPvCount']);
         $this->assertEquals(50000.00, $result['totals']['totalFaturado']);

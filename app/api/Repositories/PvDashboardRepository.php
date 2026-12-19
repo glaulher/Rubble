@@ -161,6 +161,24 @@ class PvDashboardRepository extends BaseRepository
         return $result->fetch_all(MYSQLI_ASSOC);
     }
 
+    public function listApprovedDashboardItems(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null, string $approvedStatus = 'SCM aprovado'): array
+    {
+        [$filter, $params, $types] = $this->buildFilterParams($periodStart, $periodEnd, $location);
+
+        $sql = "
+            SELECT pv.id as pv_id, pi.lpu_origem, pi.numero_item, pi.descricao_lpu, pi.descricao,
+                   pi.fatura, pi.quantidade, pi.valor, pi.valor_total, pi.scm, pi.status
+            FROM pv_item pi
+            JOIN pv ON pv.id = pi.pv_id
+            WHERE pi.status = ? {$filter}
+        ";
+
+        $allParams = array_merge([$approvedStatus], $params);
+        $allTypes = 's' . $types;
+        $result = $this->executePreparedQuery($sql, $allParams, $allTypes);
+        return $result->fetch_all(MYSQLI_ASSOC);
+    }
+
     public function listMixedScmItemsForDashboard(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null): array
     {
         [$filter, $params, $types] = $this->buildFilterParams($periodStart, $periodEnd, $location);

@@ -283,6 +283,68 @@ class PvDashboardBreakdownAndExtractTest extends TestCase
         $this->assertEqualsWithDelta(10.0, (float) $result['topServices'][1]['quantidade'], 0.01);
     }
 
+    public function testAggregateApprovedItemsTableBuildsLpuAndFlpuRowsAndExcludesMixedScmDenied(): void
+    {
+        $items = [
+            [
+                'pv_id' => 10,
+                'lpu_origem' => 'lpu_material_clima',
+                'numero_item' => 66,
+                'descricao_lpu' => 'FILTRO DE AR G4',
+                'descricao' => 'MESQDTC - Self 01',
+                'fatura' => 'lpu',
+                'quantidade' => '3',
+                'valor' => '143.55',
+                'valor_total' => '430.65',
+                'scm' => '541302',
+                'status' => 'SCM aprovado',
+            ],
+            [
+                'pv_id' => 11,
+                'lpu_origem' => 'lpu_material_clima',
+                'numero_item' => 66,
+                'descricao_lpu' => 'FILTRO DE AR G4',
+                'descricao' => 'MESQDTC - Self 02',
+                'fatura' => 'lpu',
+                'quantidade' => '7',
+                'valor' => '143.55',
+                'valor_total' => '1004.85',
+                'scm' => '541302',
+                'status' => 'SCM aprovado',
+            ],
+            [
+                'pv_id' => 12,
+                'lpu_origem' => 'lpu_material_clima',
+                'numero_item' => 336,
+                'descricao_lpu' => '',
+                'descricao' => 'Oleo poliester especial',
+                'fatura' => 'flpu',
+                'quantidade' => '2',
+                'valor' => '0.00',
+                'valor_total' => '838.68',
+                'scm' => '541303',
+                'status' => 'SCM aprovado',
+            ],
+        ];
+
+        $rows = PvDashboardService::aggregateApprovedItemsTable($items);
+
+        $this->assertCount(2, $rows);
+        $this->assertSame('LPU', $rows[0]['tipo']);
+        $this->assertSame('66', $rows[0]['numeroItem']);
+        $this->assertSame('FILTRO DE AR G4', $rows[0]['nome']);
+        $this->assertEqualsWithDelta(10.0, $rows[0]['quantidade'], 0.01);
+        $this->assertEqualsWithDelta(143.55, $rows[0]['valorUnitario'], 0.01);
+        $this->assertEqualsWithDelta(1435.50, $rows[0]['valorTotal'], 0.01);
+
+        $this->assertSame('FLPU', $rows[1]['tipo']);
+        $this->assertSame('', $rows[1]['numeroItem']);
+        $this->assertSame('Oleo poliester especial', $rows[1]['nome']);
+        $this->assertEqualsWithDelta(2.0, $rows[1]['quantidade'], 0.01);
+        $this->assertEqualsWithDelta(419.34, $rows[1]['valorUnitario'], 0.01);
+        $this->assertEqualsWithDelta(838.68, $rows[1]['valorTotal'], 0.01);
+    }
+
     public function testGetStatsDecrementsApprovedPvCountWhenAllItemsOfPvResolveToNegado(): void
     {
         $repo = $this->createMock(PvDashboardRepository::class);
