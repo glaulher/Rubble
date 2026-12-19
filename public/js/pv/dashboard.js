@@ -1,5 +1,5 @@
 import { isDarkMode, escapeHtml } from '/public/js/core/utils.js';
-import { generateReport } from '/public/js/utils/report.js?v=3';
+import { showToast } from '/public/js/core/dom.js';
 
 export function pvBarGradient(ctx, chartArea) {
   if (!chartArea) return '#0ea5e9';
@@ -129,8 +129,11 @@ export function getPvFilters() {
 export async function initPvDashboard() {
   destroyPvCharts();
 
-  document.querySelector('[data-action="generate-report"]')
-    ?.addEventListener('click', generateReport);
+  const reportBtn = document.querySelector('[data-action="generate-report"]');
+  if (reportBtn && !reportBtn.dataset.listenerAttached) {
+    reportBtn.dataset.listenerAttached = 'true';
+    reportBtn.addEventListener('click', exportPvDashboardPdf);
+  }
 
   try {
     const filters = getPvFilters();
@@ -145,6 +148,7 @@ export async function initPvDashboard() {
 
     if (!json.success) return;
 
+    lastPvDashboardData = json;
     renderPvStatusCards(json);
     renderPvFinancialChart(json.financialByMonth);
     renderPvParetoChart(json.topLocations);
@@ -203,6 +207,7 @@ export function setupFilterListeners() {
 }
 
 export function renderPvStatusCards(data) {
+  lastPvDashboardData = { ...(lastPvDashboardData || {}), ...data };
   const breakdown = data.statusBreakdown || [];
   const totalValue = data.statusTotalValue || 1;
 
@@ -630,11 +635,26 @@ export function renderPvHorizontalChart(ctxId, data, getLabel, getValue, xTitle,
 }
 
 let pvItemsTableData = [];
+let lastPvDashboardData = null;
 
 export function renderPvItemsTable(items) {
   pvItemsTableData = Array.isArray(items) ? items : [];
   attachPvItemsTableListeners();
   applyPvItemsTableFilters();
+}
+
+export function getFilteredPvItems() {
+  const typeVal = (document.getElementById('pvItemsTypeFilter')?.value || 'ALL').toUpperCase();
+  const query = (document.getElementById('pvItemsSearch')?.value || '').trim().toLowerCase();
+
+  return pvItemsTableData.filter((row) => {
+    const tipo = String(row.tipo || 'LPU').toUpperCase();
+    if (typeVal !== 'ALL' && tipo !== typeVal) return false;
+    if (!query) return true;
+    const nome = String(row.nome || '').toLowerCase();
+    const num = String(row.numeroItem || '').toLowerCase();
+    return nome.includes(query) || num.includes(query);
+  });
 }
 
 function attachPvItemsTableListeners() {
@@ -657,17 +677,7 @@ function applyPvItemsTableFilters() {
   const countEl = document.getElementById('pvItemsTableCount');
   if (!tbody) return;
 
-  const typeVal = (document.getElementById('pvItemsTypeFilter')?.value || 'ALL').toUpperCase();
-  const query = (document.getElementById('pvItemsSearch')?.value || '').trim().toLowerCase();
-
-  const filtered = pvItemsTableData.filter((row) => {
-    const tipo = String(row.tipo || 'LPU').toUpperCase();
-    if (typeVal !== 'ALL' && tipo !== typeVal) return false;
-    if (!query) return true;
-    const nome = String(row.nome || '').toLowerCase();
-    const num = String(row.numeroItem || '').toLowerCase();
-    return nome.includes(query) || num.includes(query);
-  });
+  const filtered = getFilteredPvItems();
 
   if (countEl) {
     countEl.textContent = filtered.length === 1 ? '1 item encontrado' : `${filtered.length} itens encontrados`;
@@ -719,5 +729,251 @@ function applyPvItemsTableFilters() {
       </tr>
     `;
   }
+}
+
+function captureCanvasDataUrl(id) {
+  const canvas = document.getElementById(id);
+  if (!canvas || !canvas.width || !canvas.height) return '';
+  try {
+    return typeof canvas.toDataURL === 'function' ? canvas.toDataURL('image/png') : '';
+  } catch (_) {
+    return '';
+  }
+}
+
+export function buildPvDashboardPrintHtml(data, options = {}) {
+  const isDark = Boolean(options.isDark);
+  const filters = options.filters || {};
+  const chartImages = options.chartImages || {};
+  const generatedAt = options.generatedAt || new Date().toLocaleDateString('pt-BR');
+  const breakdown = Array.isArray(data?.statusBreakdown) ? data.statusBreakdown : [];
+  const items = Array.isArray(data?.itemsTable) ? data.itemsTable : [];
+
+  const pageGradient = isDark
+    ? 'linear-gradient(90deg, #0f1117, #1c013c, #28005b)'
+    : 'linear-gradient(90deg, #c026d3, #8b5cf6, #0ea5e9, #17275c)';
+  const cardBg = isDark ? '#1a1f2e' : '#ffffff';
+  const cardBorder = isDark ? '#2d3548' : '#e2e8f0';
+  const titleColor = isDark ? '#f1f5f9' : '#1e293b';
+  const textPrimary = isDark ? '#e2e8f0' : '#0f172a';
+  const textMuted = isDark ? '#94a3b8' : '#475569';
+  const tableHeadBg = isDark ? '#151922' : '#f1f5f9';
+  const tableEvenBg = isDark ? '#161b26' : '#f8fafc';
+  const tableRowBorder = isDark ? '#252d3d' : '#cbd5e1';
+
+  const filterParts = [];
+  if (filters.period_start || filters.period_end) {
+    filterParts.push(`Período: ${escapeHtml(filters.period_start || '...')} até ${escapeHtml(filters.period_end || '...')}`);
+  }
+  if (filters.location) {
+    filterParts.push(`Local: ${escapeHtml(filters.location)}`);
+  }
+  const filterNote = filterParts.length > 0
+    ? `<p class="sub">${filterParts.join(' &nbsp;|&nbsp; ')}</p>`
+    : '<p class="sub">Todos os períodos e locais</p>';
+
+  const cardTheme = {
+    cancelados: { label: 'Cancelados', color: isDark ? '#94a3b8' : '#4b5563', sparkKey: 'sparkCancelados' },
+    negados: { label: 'Negados', color: isDark ? '#fca5a5' : '#dc2626', sparkKey: 'sparkNegados' },
+    scm_aprovado: { label: 'Faturado', color: isDark ? '#38bdf8' : '#0891b2', sparkKey: 'sparkScmAprovado' },
+    sem_aprovacao: { label: 'Sem Aprovação', color: isDark ? '#fcd34d' : '#d97706', sparkKey: 'sparkSemAprovacao' },
+    aprovado_exec_aquisicao: { label: 'Aprovado Exec./Aq.', color: isDark ? '#6ee7b7' : '#16a34a', sparkKey: 'sparkAprovadoExec' },
+    total_geral: { label: 'Total Geral PVs', color: isDark ? '#f1f5f9' : '#1e293b', sparkKey: 'sparkTotalGeral' },
+  };
+
+  const cardsHtml = breakdown.map((b) => {
+    const meta = cardTheme[b.key];
+    if (!meta) return '';
+    const sparkSrc = chartImages[meta.sparkKey] || '';
+    const sparkImg = sparkSrc ? `<img class="spark-img" src="${sparkSrc}" alt="" />` : '';
+    return `
+      <div class="kpi-card">
+        <div class="kpi-label">${escapeHtml(meta.label)}</div>
+        <div class="kpi-value" style="color:${meta.color}">R$ ${pvFormatCurrency(b.value)}</div>
+        <div class="kpi-count" style="color:${meta.color}">${escapeHtml(String(b.count ?? 0))} PVs</div>
+        ${sparkImg}
+      </div>
+    `;
+  }).join('');
+
+  const renderChartCard = (title, imgKey, fullSpan = false) => {
+    const src = chartImages[imgKey] || '';
+    const body = src
+      ? `<img class="chart-img" src="${src}" alt="${escapeHtml(title)}" />`
+      : '<div class="empty-msg">Sem dados disponíveis</div>';
+    return `
+      <div class="card chart-card${fullSpan ? ' span-2' : ''}">
+        <h2>${escapeHtml(title)}</h2>
+        ${body}
+      </div>
+    `;
+  };
+
+  let sumQty = 0;
+  let sumTotal = 0;
+  const rowsHtml = items.length === 0
+    ? '<tr><td colspan="6" class="empty-msg">Nenhum item encontrado</td></tr>'
+    : items.map((row) => {
+        const tipo = String(row.tipo || 'LPU').toUpperCase() === 'FLPU' ? 'FLPU' : 'LPU';
+        const numeroItem = tipo === 'FLPU' ? '' : String(row.numeroItem || '');
+        const qty = parseFloat(row.quantidade || 0) || 0;
+        const unit = parseFloat(row.valorUnitario || 0) || 0;
+        const total = parseFloat(row.valorTotal || 0) || 0;
+        sumQty += qty;
+        sumTotal += total;
+        const badgeCls = tipo === 'FLPU' ? 'badge badge-flpu' : 'badge badge-lpu';
+        return `
+          <tr>
+            <td><span class="${badgeCls}">${escapeHtml(tipo)}</span></td>
+            <td>${escapeHtml(numeroItem)}</td>
+            <td>${escapeHtml(String(row.nome || ''))}</td>
+            <td class="num">${pvFormatQuantity(qty)}</td>
+            <td class="num">R$ ${pvFormatCurrency(unit)}</td>
+            <td class="num strong">R$ ${pvFormatCurrency(total)}</td>
+          </tr>
+        `;
+      }).join('');
+
+  const footHtml = items.length === 0
+    ? ''
+    : `
+      <tfoot>
+        <tr>
+          <td colspan="3">Total Geral (${items.length} itens)</td>
+          <td class="num">${pvFormatQuantity(sumQty)}</td>
+          <td class="num">—</td>
+          <td class="num strong">R$ ${pvFormatCurrency(sumTotal)}</td>
+        </tr>
+      </tfoot>
+    `;
+
+  return `<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8" />
+  <title>PV Dashboard - Relatório</title>
+  <style>
+    @page{size:A4 portrait;margin:8mm}
+    *{-webkit-print-color-adjust:exact;print-color-adjust:exact;margin:0;padding:0;box-sizing:border-box}
+    html,body{background:${pageGradient};color:${textPrimary};font-family:'Inter','Segoe UI',Arial,sans-serif;min-height:100%}
+    .sheet{background:${pageGradient};border-radius:10px;overflow:hidden;padding-bottom:18px}
+    .header{background:#0f172a;color:#ffffff;padding:14px 20px;display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
+    .header h1{font-size:20px;font-weight:300;letter-spacing:.08em}
+    .header .sub{font-size:11px;color:#cbd5e1;margin-top:3px}
+    .header .meta{text-align:right;font-size:11px;color:#cbd5e1}
+    .content{padding:0 16px}
+    .kpi-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:16px;page-break-inside:avoid;break-inside:avoid}
+    .kpi-card{background:${cardBg};border:1px solid ${cardBorder};border-radius:12px;padding:12px}
+    .kpi-label{font-size:10px;font-weight:600;color:${textMuted};text-transform:uppercase;letter-spacing:.04em}
+    .kpi-value{font-size:18px;font-weight:300;margin-top:4px}
+    .kpi-count{font-size:11px;margin-top:2px}
+    .spark-img{width:100%;height:26px;object-fit:contain;margin-top:6px;display:block}
+    .charts-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px}
+    .card{background:${cardBg};border:1px solid ${cardBorder};border-radius:12px;padding:14px}
+    .chart-card{page-break-inside:avoid;break-inside:avoid}
+    .span-2{grid-column:span 2}
+    .card h2{font-size:13px;font-weight:500;color:${titleColor};margin-bottom:10px}
+    .chart-img{width:100%;max-height:240px;object-fit:contain;display:block}
+    .table-card{margin-top:4px}
+    .table-card h2{margin-bottom:4px}
+    .table-sub{font-size:11px;color:${textMuted};margin-bottom:10px}
+    table{width:100%;border-collapse:collapse;font-size:10px}
+    thead{display:table-header-group}
+    thead th{background:${tableHeadBg};color:${titleColor};padding:7px 8px;text-align:left;font-size:9px;text-transform:uppercase;letter-spacing:.04em;border-bottom:1px solid ${tableRowBorder}}
+    thead th.num,td.num{text-align:right}
+    tbody tr{page-break-inside:avoid;break-inside:avoid;border-bottom:1px solid ${tableRowBorder}}
+    tbody tr:nth-child(even){background:${tableEvenBg}}
+    td{padding:6px 8px;color:${textPrimary};vertical-align:top}
+    td.strong{font-weight:600}
+    tfoot td{background:${tableHeadBg};color:${titleColor};padding:7px 8px;font-weight:700;border-top:1px solid ${tableRowBorder}}
+    .badge{display:inline-block;padding:2px 7px;border-radius:999px;font-size:9px;font-weight:700}
+    .badge-lpu{background:${isDark ? 'rgba(14,165,233,0.2)' : '#e0f2fe'};color:${isDark ? '#38bdf8' : '#075985'}}
+    .badge-flpu{background:${isDark ? 'rgba(217,70,239,0.2)' : '#fae8ff'};color:${isDark ? '#e879f9' : '#86198f'}}
+    .empty-msg{text-align:center;padding:18px;color:${textMuted};font-size:11px}
+    @media print{html,body{margin:0}}
+  </style>
+</head>
+<body>
+  <div class="sheet">
+    <div class="header">
+      <div>
+        <h1>PV Dashboard</h1>
+        <p class="sub">Análise financeira de propostas de venda</p>
+      </div>
+      <div class="meta">
+        <div>Emitido em ${escapeHtml(generatedAt)}</div>
+        ${filterNote}
+      </div>
+    </div>
+    <div class="content">
+      <div class="kpi-grid">${cardsHtml}</div>
+      <div class="charts-grid">
+        ${renderChartCard('Emissão vs Cobrança por Mês (SCM Aprovado)', 'financial')}
+        ${renderChartCard('Locais que mais Faturam', 'pareto')}
+        ${renderChartCard('Materiais mais Utilizados', 'materials')}
+        ${renderChartCard('Serviços mais Vendidos', 'services')}
+        ${renderChartCard('Equipamentos que mais Geraram Receita', 'equipment', true)}
+      </div>
+      <div class="card table-card">
+        <h2>Detalhamento de Materiais e Serviços (SCM Aprovado)</h2>
+        <div class="table-sub">${items.length === 1 ? '1 item exibido' : `${items.length} itens exibidos`}</div>
+        <table id="pvPrintItemsTable">
+          <thead>
+            <tr>
+              <th>Tipo</th>
+              <th>Nº Item LPU</th>
+              <th>Nome do Material</th>
+              <th class="num">Qtd.</th>
+              <th class="num">Valor Unitário</th>
+              <th class="num">Total</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+          ${footHtml}
+        </table>
+      </div>
+    </div>
+  </div>
+  <script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script>
+</body>
+</html>`;
+}
+
+export function exportPvDashboardPdf() {
+  const printWindow = window.open('', '_blank', 'width=1100,height=800');
+  if (!printWindow) {
+    if (typeof showToast === 'function') {
+      showToast('Bloqueador de pop-up ativo. Desative para gerar o PDF.', 'error');
+    }
+    return;
+  }
+
+  const chartImages = {
+    sparkCancelados: captureCanvasDataUrl('pvSparkCancelados'),
+    sparkNegados: captureCanvasDataUrl('pvSparkNegados'),
+    sparkScmAprovado: captureCanvasDataUrl('pvSparkScmAprovado'),
+    sparkSemAprovacao: captureCanvasDataUrl('pvSparkSemAprovacao'),
+    sparkAprovadoExec: captureCanvasDataUrl('pvSparkAprovadoExec'),
+    sparkTotalGeral: captureCanvasDataUrl('pvSparkTotalGeral'),
+    financial: captureCanvasDataUrl('pvFinancialChart'),
+    pareto: captureCanvasDataUrl('pvParetoChart'),
+    materials: captureCanvasDataUrl('pvMaterialsChart'),
+    services: captureCanvasDataUrl('pvServicesChart'),
+    equipment: captureCanvasDataUrl('pvEquipmentChart'),
+  };
+
+  const payload = {
+    statusBreakdown: lastPvDashboardData?.statusBreakdown || [],
+    itemsTable: getFilteredPvItems(),
+  };
+
+  const html = buildPvDashboardPrintHtml(payload, {
+    isDark: isDarkMode(),
+    filters: getPvFilters(),
+    chartImages,
+  });
+
+  printWindow.document.write(html);
+  printWindow.document.close();
 }
 

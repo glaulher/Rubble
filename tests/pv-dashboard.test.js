@@ -7,6 +7,8 @@ import {
   renderPvHorizontalChart,
   renderPvParetoChart,
   renderPvItemsTable,
+  buildPvDashboardPrintHtml,
+  exportPvDashboardPdf,
   pvChartColors,
   pvTooltipStyle,
   pvFormatQuantity,
@@ -384,5 +386,69 @@ describe('PV Dashboard - Emissão vs Cobrança por Mês (SCM Aprovado)', () => {
     expect(capturedConfig.options.scales.y.ticks.color).toBe('#334155');
     expect(capturedConfig.options.scales.y.title.color).toBe('#1e293b');
     expect(capturedConfig.options.scales.x.ticks.color).toBe('#334155');
+  });
+
+  it('builds print PDF HTML preserving gradient background, colors, chart images, and LPU/FLPU table', () => {
+    const htmlLight = buildPvDashboardPrintHtml({
+      statusBreakdown: [
+        { key: 'scm_aprovado', label: 'Faturado', value: 15000, count: 4 },
+        { key: 'negados', label: 'Negados', value: 500, count: 1 },
+        { key: 'total_geral', label: 'Total Geral PVs', value: 15500, count: 5 },
+      ],
+      itemsTable: [
+        { tipo: 'LPU', numeroItem: '66', nome: 'FILTRO G4', quantidade: 10, valorUnitario: 100, valorTotal: 1000 },
+        { tipo: 'FLPU', numeroItem: '', nome: '<img src=x onerror=alert(1)> Especial', quantidade: 2, valorUnitario: 250, valorTotal: 500 },
+      ],
+    }, {
+      isDark: false,
+      filters: { period_start: '2026-01-01', period_end: '2026-12-31', location: 'MESQDTC' },
+      chartImages: {
+        financial: 'data:image/png;base64,FIN123',
+        pareto: 'data:image/png;base64,PAR123',
+      },
+      generatedAt: '19/12/2026',
+    });
+
+    expect(htmlLight).toContain('print-color-adjust:exact');
+    expect(htmlLight).toContain('-webkit-print-color-adjust:exact');
+    expect(htmlLight).toContain('linear-gradient(90deg, #c026d3, #8b5cf6, #0ea5e9, #17275c)');
+    expect(htmlLight).toContain('data:image/png;base64,FIN123');
+    expect(htmlLight).toContain('data:image/png;base64,PAR123');
+    expect(htmlLight).toContain('FILTRO G4');
+    expect(htmlLight).toContain('FLPU');
+    expect(htmlLight).not.toContain('<img src=x onerror=alert(1)>');
+    expect(htmlLight).toContain('R$ 1.500,00');
+
+    const htmlDark = buildPvDashboardPrintHtml({ statusBreakdown: [], itemsTable: [] }, { isDark: true });
+    expect(htmlDark).toContain('linear-gradient(90deg, #0f1117, #1c013c, #28005b)');
+  });
+
+  it('exports PV dashboard PDF via print window instead of html2canvas/jsPDF', () => {
+    const written = [];
+    let closed = false;
+    const origOpen = window.open;
+    window.open = () => ({
+      document: {
+        write: (s) => written.push(s),
+        close: () => { closed = true; },
+      },
+      focus: () => {},
+      print: () => {},
+    });
+
+    try {
+      renderPvItemsTable([
+        { tipo: 'LPU', numeroItem: '10', nome: 'ITEM TESTE', quantidade: 2, valorUnitario: 50, valorTotal: 100 },
+      ]);
+      exportPvDashboardPdf();
+      expect(closed).toBe(true);
+      expect(written.join('')).toContain('ITEM TESTE');
+      expect(written.join('')).toContain('window.print()');
+    } finally {
+      window.open = origOpen;
+    }
+
+    const dashboardSource = readFileSync(resolve(__dirname, '../public/js/pv/dashboard.js'), 'utf-8');
+    expect(dashboardSource).toContain("addEventListener('click', exportPvDashboardPdf)");
   });
 });
