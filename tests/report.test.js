@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from "bun:test";
 import { readFileSync } from "fs";
 import { resolve } from "path";
-import { clipRoundedRect, REPORT_CORNER_RADIUS_PX } from "../public/js/utils/report.js";
+import { clipRoundedRect, calcReportCornerRadiusPx, REPORT_CORNER_RADIUS_MM } from "../public/js/utils/report.js";
 
 // ─── calcSlices ────────────────────────────────────────────────────
 function calcSlices(usableW, pageH) {
@@ -265,8 +265,11 @@ describe("preloadImages", () => {
 // ─── clipRoundedRect Tests ─────────────────────────────────────────
 
 describe("clipRoundedRect", () => {
-  it("uses corner radius constant of 10px", () => {
-    expect(REPORT_CORNER_RADIUS_PX).toBe(10);
+  it("computes corner radius proportionally in mm for A4 PDF pages", () => {
+    expect(REPORT_CORNER_RADIUS_MM).toBe(7);
+    expect(calcReportCornerRadiusPx(3016, 198)).toBe(107);
+    expect(calcReportCornerRadiusPx(0, 198)).toBe(0);
+    expect(calcReportCornerRadiusPx(3016, 0)).toBe(0);
   });
 
   it("uses ctx.roundRect and ctx.clip when available", () => {
@@ -306,11 +309,13 @@ describe("clipRoundedRect", () => {
     expect(calls[calls.length - 1]).toBe("clip");
   });
 
-  it("applies rounded clip before drawImage in generateReport", () => {
+  it("applies proportional rounded clip before drawImage in generateReport", () => {
     const reportSource = readFileSync(resolve(__dirname, "../public/js/utils/report.js"), "utf-8");
-    const clipIdx = reportSource.indexOf("clipRoundedRect(ctx, sliceCanvas.width, sliceCanvas.height, REPORT_CORNER_RADIUS_PX * scale)");
+    const calcIdx = reportSource.indexOf("calcReportCornerRadiusPx(sliceCanvas.width, usableW)");
+    const clipIdx = reportSource.indexOf("clipRoundedRect(ctx, sliceCanvas.width, sliceCanvas.height, cornerRadiusPx)");
     const drawIdx = reportSource.indexOf("ctx.drawImage(");
-    expect(clipIdx).toBeGreaterThan(-1);
+    expect(calcIdx).toBeGreaterThan(-1);
+    expect(clipIdx).toBeGreaterThan(calcIdx);
     expect(drawIdx).toBeGreaterThan(clipIdx);
   });
 });

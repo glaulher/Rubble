@@ -1,1 +1,1 @@
-import '/public/js/router.js?v=70';
+import '/public/js/router.js?v=71';

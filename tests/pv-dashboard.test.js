@@ -4,6 +4,7 @@ import { resolve } from 'path';
 import {
   renderPvFinancialChart,
   renderPvStatusCards,
+  renderPvHorizontalChart,
   destroyPvCharts,
   createEmitidoGradient,
   createCobradoGradient,
@@ -132,5 +133,34 @@ describe('PV Dashboard - Emissão vs Cobrança por Mês (SCM Aprovado)', () => {
     expect(document.getElementById('pvNegadosCount').textContent).toBe('3');
     expect(document.getElementById('pvCardCancelados').classList.contains('hidden')).toBe(false);
     expect(document.getElementById('pvCardNegados').classList.contains('hidden')).toBe(false);
+  });
+
+  it('renders horizontal charts ordered from largest to smallest (top to bottom) without reversing', () => {
+    let capturedConfig = null;
+    globalThis.Chart = class {
+      constructor(_ctx, config) {
+        capturedConfig = config;
+      }
+      destroy() {}
+    };
+
+    const rows = [
+      { descricao_lpu: 'Item Maior', descricao: 'Ignorar A', quantidade: '10', valorTotal: '5000.00' },
+      { descricao_lpu: '', descricao: 'Item Medio', quantidade: '5', valorTotal: '2000.00' },
+      { descricao_lpu: 'Item Menor', descricao: 'Ignorar C', quantidade: '1', valorTotal: '500.00' },
+    ];
+
+    renderPvHorizontalChart(
+      'pvMaterialsChart',
+      rows,
+      (d) => (d.descricao_lpu && d.descricao_lpu.trim()) || d.descricao,
+      (d) => parseFloat(d.valorTotal),
+      'Valor Total (R$)',
+      (d) => d.quantidade
+    );
+
+    expect(capturedConfig).not.toBeNull();
+    expect(capturedConfig.data.labels).toEqual(['Item Maior', 'Item Medio', 'Item Menor']);
+    expect(capturedConfig.data.datasets[0].data).toEqual([5000, 2000, 500]);
   });
 });

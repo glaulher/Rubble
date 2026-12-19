@@ -1,0 +1,107 @@
+<?php
+
+namespace Tests\Unit;
+
+use App\Api\Repositories\PvDashboardRepository;
+use App\Config\Database;
+use mysqli;
+use PHPUnit\Framework\TestCase;
+
+class PvDashboardTopItemsTest extends TestCase
+{
+    private mysqli $conn;
+    private PvDashboardRepository $repo;
+
+    protected function setUp(): void
+    {
+        $this->conn = Database::connect();
+        $this->conn->begin_transaction();
+        $this->repo = new PvDashboardRepository();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->conn->rollback();
+    }
+
+    private function insertTestPv(string $numeroPv, string $local, string $data): int
+    {
+        $stmt = $this->conn->prepare("INSERT INTO pv (numero_pv, data, ciclo, local) VALUES (?, ?, '2026-12', ?)");
+        $stmt->bind_param('sss', $numeroPv, $data, $local);
+        $stmt->execute();
+        $id = (int) $stmt->insert_id;
+        $stmt->close();
+        return $id;
+    }
+
+    private function insertTestPvItem(
+        int $pvId,
+        string $lpuOrigem,
+        string $descricaoLpu,
+        string $descricao,
+        float $quantidade,
+        float $valorTotal
+    ): void {
+        $stmt = $this->conn->prepare(
+            "INSERT INTO pv_item (pv_id, lpu_origem, descricao_lpu, descricao, quantidade, valor_total, fatura, status)
+             VALUES (?, ?, ?, ?, ?, ?, 'lpu', 'SCM aprovado')"
+        );
+        $stmt->bind_param('isssdd', $pvId, $lpuOrigem, $descricaoLpu, $descricao, $quantidade, $valorTotal);
+        $stmt->execute();
+        $stmt->close();
+    }
+
+    public function testTopMaterialsAggregatesByDescricaoLpuWithFallbackAndOrdersDescending(): void
+    {
+        $pv1 = $this->insertTestPv('999801', 'TESTLOC_TOP', '2099-01-10');
+        $pv2 = $this->insertTestPv('999802', 'Fornecimento', '2099-01-15');
+
+        // Same descricao_lpu across different Fornecimento/especificacao descriptions must aggregate together
+        $this->insertTestPvItem($pv1, 'lpu_material_clima', 'FILTRO TESTE G4', '460x460 - RJOEN - Self 01', 10, 1000.00);
+        $this->insertTestPvItem($pv2, 'lpu_material_clima', 'FILTRO TESTE G4', '460x460 - MESQDTC - Self 02', 20, 2000.00);
+
+        // Empty descricao_lpu must fallback to descricao
+        $this->insertTestPvItem($pv1, 'lpu_material_chiller', '   ', 'VALVULA AVULSA TESTE', 5, 1500.00);
+
+        // Different descricao_lpu with smaller total
+        $this->insertTestPvItem($pv1, 'lpu_material_clima', 'CORREIA TESTE', 'Correia A', 2, 400.00);
+
+        // Both empty must be ignored
+        $this->insertTestPvItem($pv1, 'lpu_material_clima', '', '   ', 99, 99999.00);
+
+        $rows = $this->repo->topMaterials('2099-01-01', '2099-01-31');
+
+        $this->assertCount(3, $rows);
+        $this->assertSame('FILTRO TESTE G4', $rows[0]['descricao_lpu']);
+        $this->assertEquals(30.0, (float) $rows[0]['quantidade']);
+        $this->assertEquals(3000.0, (float) $rows[0]['valorTotal']);
+
+        $this->assertSame('VALVULA AVULSA TESTE', $rows[1]['descricao_lpu']);
+        $this->assertEquals(5.0, (float) $rows[1]['quantidade']);
+        $this->assertEquals(1500.0, (float) $rows[1]['valorTotal']);
+
+        $this->assertSame('CORREIA TESTE', $rows[2]['descricao_lpu']);
+        $this->assertEquals(2.0, (float) $rows[2]['quantidade']);
+        $this->assertEquals(400.0, (float) $rows[2]['valorTotal']);
+    }
+
+    public function testTopServicesAggregatesByDescricaoLpuEvenWithLocationFilter(): void
+    {
+        $pv1 = $this->insertTestPv('999803', 'TESTLOC_SRV', '2099-02-10');
+
+        $this->insertTestPvItem($pv1, 'lpu_servico_clima', 'REPARO MOTOR TESTE', 'Self 01 - setor norte', 2, 4000.00);
+        $this->insertTestPvItem($pv1, 'lpu_civil', 'REPARO MOTOR TESTE', 'Self 02 - setor sul', 3, 6000.00);
+        $this->insertTestPvItem($pv1, 'lpu_servico_chiller', '', 'LIMPEZA QUIMICA AVULSA', 1, 2500.00);
+
+        $rows = $this->repo->topServices('2099-02-01', '2099-02-28', 'TESTLOC_SRV');
+
+        $this->assertCount(2, $rows);
+        $this->assertSame('REPARO MOTOR TESTE', $rows[0]['descricao_lpu']);
+        $this->assertEquals(5.0, (float) $rows[0]['quantidade']);
+        $this->assertEquals(10000.0, (float) $rows[0]['valorTotal']);
+
+        $this->assertSame('LIMPEZA QUIMICA AVULSA', $rows[1]['descricao_lpu']);
+        $this->assertEquals(1.0, (float) $rows[1]['quantidade']);
+        $this->assertEquals(2500.0, (float) $rows[1]['valorTotal']);
+    }
+}

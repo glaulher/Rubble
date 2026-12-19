@@ -1,5 +1,5 @@
 import { isDarkMode } from '/public/js/core/utils.js';
-import { generateReport } from '/public/js/utils/report.js?v=2';
+import { generateReport } from '/public/js/utils/report.js?v=3';
 
 export function pvBarGradient(ctx, chartArea) {
   if (!chartArea) return '#0ea5e9';
@@ -90,8 +90,8 @@ export async function initPvDashboard() {
     renderPvStatusCards(json);
     renderPvFinancialChart(json.financialByMonth);
     renderPvParetoChart(json.topLocations);
-    renderPvHorizontalChart('pvMaterialsChart', json.topMaterials, (d) => d.descricao_lpu || d.descricao, (d) => parseFloat(d.valorTotal), 'Valor Total (R$)', (d) => d.quantidade);
-    renderPvHorizontalChart('pvServicesChart', json.topServices, (d) => d.descricao_lpu || d.descricao, (d) => parseFloat(d.valorTotal), 'Valor Total (R$)', (d) => d.quantidade);
+    renderPvHorizontalChart('pvMaterialsChart', json.topMaterials, (d) => (d.descricao_lpu && String(d.descricao_lpu).trim()) || d.descricao, (d) => parseFloat(d.valorTotal), 'Valor Total (R$)', (d) => d.quantidade);
+    renderPvHorizontalChart('pvServicesChart', json.topServices, (d) => (d.descricao_lpu && String(d.descricao_lpu).trim()) || d.descricao, (d) => parseFloat(d.valorTotal), 'Valor Total (R$)', (d) => d.quantidade);
     renderPvHorizontalChart('pvEquipmentChart', json.topEquipment, (d) => d.equipamento + ' - ' + d.local, (d) => parseFloat(d.totalValue), 'Valor Total (R$)');
 
     const locationList = document.getElementById('locationList');
@@ -441,9 +441,9 @@ export function renderPvHorizontalChart(ctxId, data, getLabel, getValue, xTitle,
   const ctx = document.getElementById(ctxId);
   if (!ctx || !data || data.length === 0) return;
 
-  const labels = data.map((d) => pvToTitleCase(pvTruncate(getLabel(d), 25))).reverse();
-  const values = data.map(getValue).reverse();
-  const quantities = getQuantity ? data.map(getQuantity).reverse() : null;
+  const labels = data.map((d) => pvToTitleCase(pvTruncate(getLabel(d), 25)));
+  const values = data.map(getValue);
+  const quantities = getQuantity ? data.map(getQuantity) : null;
   const hasLabels = quantities && quantities.some((q) => q > 0);
 
   const chart = new Chart(ctx, {

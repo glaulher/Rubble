@@ -1,5 +1,5 @@
 import { isDarkMode } from '/public/js/core/utils.js';
-import { generateReport } from '/public/js/utils/report.js?v=2';
+import { generateReport } from '/public/js/utils/report.js?v=3';
 
 export function barGradient(ctx, chartArea) {
   if (!chartArea) return '#0ea5e9';

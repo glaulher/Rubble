@@ -264,43 +264,40 @@ class PvDashboardRepository extends BaseRepository
 
     public function topMaterials(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null, array $lpuOrigins = ['lpu_material_clima', 'lpu_material_chiller']): array
     {
-        [$filter, $params, $types] = $this->buildFilterParams($periodStart, $periodEnd, $location);
-
-        $placeholders = implode(',', array_fill(0, count($lpuOrigins), '?'));
-        $sql = "
-            SELECT pi.descricao_lpu, pi.descricao, COALESCE(SUM(pi.quantidade), 0) as quantidade, COALESCE(SUM(pi.valor_total), 0) as valorTotal
-            FROM pv_item pi
-            JOIN pv ON pv.id = pi.pv_id
-            WHERE pi.lpu_origem IN ({$placeholders}) {$filter}
-            GROUP BY pi.descricao_lpu, pi.descricao
-            ORDER BY valorTotal DESC
-            LIMIT 10
-        ";
-
-        $allParams = array_merge($params, array_values($lpuOrigins));
-        $allTypes = $types . str_repeat('s', count($lpuOrigins));
-
-        $result = $this->executePreparedQuery($sql, $allParams, $allTypes);
-        return $result->fetch_all(MYSQLI_ASSOC);
+        return $this->topItemsByLpuOrigins($periodStart, $periodEnd, $location, $lpuOrigins);
     }
 
     public function topServices(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null, array $lpuOrigins = ['lpu_servico_clima', 'lpu_servico_chiller', 'lpu_civil']): array
     {
+        return $this->topItemsByLpuOrigins($periodStart, $periodEnd, $location, $lpuOrigins);
+    }
+
+    private function topItemsByLpuOrigins(?string $periodStart, ?string $periodEnd, ?string $location, array $lpuOrigins): array
+    {
+        if (empty($lpuOrigins)) {
+            return [];
+        }
+
         [$filter, $params, $types] = $this->buildFilterParams($periodStart, $periodEnd, $location);
 
         $placeholders = implode(',', array_fill(0, count($lpuOrigins), '?'));
+        $labelExpr = "COALESCE(NULLIF(TRIM(pi.descricao_lpu), ''), NULLIF(TRIM(pi.descricao), ''))";
         $sql = "
-            SELECT pi.descricao_lpu, pi.descricao, COALESCE(SUM(pi.quantidade), 0) as quantidade, COALESCE(SUM(pi.valor_total), 0) as valorTotal
+            SELECT {$labelExpr} as descricao_lpu, '' as descricao,
+                   COALESCE(SUM(pi.quantidade), 0) as quantidade,
+                   COALESCE(SUM(pi.valor_total), 0) as valorTotal
             FROM pv_item pi
             JOIN pv ON pv.id = pi.pv_id
-            WHERE pi.lpu_origem IN ({$placeholders}) {$filter}
-            GROUP BY pi.descricao_lpu, pi.descricao
-            ORDER BY valorTotal DESC
+            WHERE pi.lpu_origem IN ({$placeholders})
+              AND {$labelExpr} IS NOT NULL
+              {$filter}
+            GROUP BY {$labelExpr}
+            ORDER BY valorTotal DESC, quantidade DESC
             LIMIT 10
         ";
 
-        $allParams = array_merge($params, array_values($lpuOrigins));
-        $allTypes = $types . str_repeat('s', count($lpuOrigins));
+        $allParams = array_merge(array_values($lpuOrigins), $params);
+        $allTypes = str_repeat('s', count($lpuOrigins)) . $types;
 
         $result = $this->executePreparedQuery($sql, $allParams, $allTypes);
         return $result->fetch_all(MYSQLI_ASSOC);

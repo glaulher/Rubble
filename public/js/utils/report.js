@@ -1,6 +1,11 @@
 import { showToast } from '/public/js/core/dom.js';
 
-export const REPORT_CORNER_RADIUS_PX = 10;
+export const REPORT_CORNER_RADIUS_MM = 7;
+
+export function calcReportCornerRadiusPx(canvasWidthPx, usableWidthMm, radiusMm = REPORT_CORNER_RADIUS_MM) {
+  if (canvasWidthPx <= 0 || usableWidthMm <= 0 || radiusMm <= 0) return 0;
+  return Math.round((radiusMm / usableWidthMm) * canvasWidthPx);
+}
 
 export function clipRoundedRect(ctx, width, height, radius) {
   const r = Math.max(0, Math.min(radius, width / 2, height / 2));
@@ -89,7 +94,8 @@ export async function generateReport() {
       sliceCanvas.width = fullCanvas.width;
       sliceCanvas.height = slicePxH;
       const ctx = sliceCanvas.getContext('2d');
-      clipRoundedRect(ctx, sliceCanvas.width, sliceCanvas.height, REPORT_CORNER_RADIUS_PX * scale);
+      const cornerRadiusPx = calcReportCornerRadiusPx(sliceCanvas.width, usableW);
+      clipRoundedRect(ctx, sliceCanvas.width, sliceCanvas.height, cornerRadiusPx);
       ctx.drawImage(fullCanvas, 0, s.y * scale, fullCanvas.width, slicePxH, 0, 0, fullCanvas.width, slicePxH);
 
       const imgData = sliceCanvas.toDataURL('image/png');
