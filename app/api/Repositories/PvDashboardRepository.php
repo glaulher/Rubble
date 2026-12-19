@@ -149,7 +149,7 @@ class PvDashboardRepository extends BaseRepository
         [$locFilter, $locParams, $locTypes] = $this->buildLocationOrFornecimentoFilter($location);
 
         $sql = "
-            SELECT pv.id as pv_id, pv.local, pi.descricao, pi.valor_total
+            SELECT pv.id as pv_id, pv.local, pi.lpu_origem, pi.numero_item, pi.descricao_lpu, pi.descricao, pi.fatura, pi.valor_total, pi.scm, pi.status
             FROM pv
             JOIN pv_item pi ON pi.pv_id = pv.id
             WHERE pi.status = ? {$dateFilter} {$locFilter}
@@ -159,6 +159,69 @@ class PvDashboardRepository extends BaseRepository
         $allTypes = 's' . $dateTypes . $locTypes;
         $result = $this->executePreparedQuery($sql, $allParams, $allTypes);
         return $result->fetch_all(MYSQLI_ASSOC);
+    }
+
+    public function listMixedScmItemsForDashboard(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null): array
+    {
+        [$filter, $params, $types] = $this->buildFilterParams($periodStart, $periodEnd, $location);
+
+        $sql = "
+            SELECT pv.id as pv_id, pv.data, pv.ciclo, pi.lpu_origem, pi.numero_item, pi.descricao_lpu, pi.descricao, pi.fatura, pi.valor_total, pi.scm, pi.status
+            FROM pv
+            JOIN pv_item pi ON pi.pv_id = pv.id
+            WHERE EXISTS (
+                SELECT 1
+                FROM pv_item pi_m
+                JOIN scm s ON s.scm = pi_m.scm
+                JOIN scm_items si ON si.scm_id = s.id
+                WHERE pi_m.pv_id = pv.id
+                  AND pi_m.scm IS NOT NULL
+                  AND pi_m.scm != ''
+                  AND si.status = 'SCM negado'
+            ) {$filter}
+        ";
+
+        $result = $this->executePreparedQuery($sql, $params, $types);
+        return $result->fetch_all(MYSQLI_ASSOC);
+    }
+
+    public function getScmItemsByCodes(array $scmCodes): array
+    {
+        $codes = array_values(array_unique(array_filter(array_map('trim', $scmCodes), static fn($code) => $code !== '')));
+        if (empty($codes)) {
+            return [];
+        }
+
+        $placeholders = implode(', ', array_fill(0, count($codes), '?'));
+        $sql = "
+            SELECT s.scm, si.servico, si.subtotal_execucao, si.status
+            FROM scm s
+            JOIN scm_items si ON si.scm_id = s.id
+            WHERE s.scm IN ({$placeholders})
+            ORDER BY si.id ASC
+        ";
+
+        $stmt = $this->safePrepare($sql);
+        $types = str_repeat('s', count($codes));
+        $stmt->bind_param($types, ...$codes);
+        $stmt->execute();
+        $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $stmt->close();
+
+        $grouped = [];
+        foreach ($rows as $row) {
+            $code = trim((string)($row['scm'] ?? ''));
+            if ($code === '') {
+                continue;
+            }
+            $grouped[$code][] = [
+                'servico' => $row['servico'] ?? '',
+                'subtotal_execucao' => $row['subtotal_execucao'] ?? 0,
+                'status' => $row['status'] ?? '',
+            ];
+        }
+
+        return $grouped;
     }
 
     public function listEquipmentItems(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null): array

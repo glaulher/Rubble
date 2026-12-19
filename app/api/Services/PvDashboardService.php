@@ -65,6 +65,9 @@ class PvDashboardService
             $periodStart, $periodEnd, $location,
             self::APPROVED_STATUS
         );
+        $mixedScmItems = $this->repository->listMixedScmItemsForDashboard($periodStart, $periodEnd, $location);
+        $scmItemsByCode = $this->loadScmItemsMap(array_merge($mixedScmItems, $locationItems));
+        $locationItems = self::filterApprovedLocationItems($locationItems, $scmItemsByCode);
         $topLocations = self::aggregateTopLocations($locationItems, $siteAliases, 10, $location);
         $topMaterials = $this->repository->topMaterials(
             $periodStart, $periodEnd, $location,
@@ -84,11 +87,13 @@ class PvDashboardService
 
         $statusMap = [];
         foreach ($statusCounts as $s) {
-            $statusMap[strtolower($s['status'])] = [
+            $statusMap[mb_strtolower((string) $s['status'], 'UTF-8')] = [
                 'count' => (int) $s['count'],
                 'value' => (float) $s['totalValue'],
             ];
         }
+
+        self::reconcileMixedScmStats($mixedScmItems, $scmItemsByCode, $statusMap, $financialByMonth);
 
         $breakdown = [];
 
@@ -96,7 +101,7 @@ class PvDashboardService
             $count = 0;
             $value = 0;
             foreach ($group['statuses'] as $st) {
-                $lookupKey = strtolower($st);
+                $lookupKey = mb_strtolower($st, 'UTF-8');
                 if (isset($statusMap[$lookupKey])) {
                     $count += $statusMap[$lookupKey]['count'];
                     $value += $statusMap[$lookupKey]['value'];
@@ -382,5 +387,146 @@ class PvDashboardService
             'Ç' => 'C', 'ç' => 'c',
         ]);
         return mb_strtoupper($ascii, 'UTF-8');
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $items
+     * @return array<string, array<int, array<string, mixed>>>
+     */
+    private function loadScmItemsMap(array $items): array
+    {
+        $codes = [];
+        foreach ($items as $item) {
+            $scm = trim((string) ($item['scm'] ?? ''));
+            if ($scm !== '') {
+                $codes[] = $scm;
+            }
+        }
+        $codes = array_values(array_unique($codes));
+        if ($codes === []) {
+            return [];
+        }
+        return $this->repository->getScmItemsByCodes($codes);
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $locationItems
+     * @param array<string, array<int, array<string, mixed>>> $scmItemsByCode
+     * @return array<int, array<string, mixed>>
+     */
+    private static function filterApprovedLocationItems(array $locationItems, array $scmItemsByCode): array
+    {
+        if (empty($scmItemsByCode)) {
+            return $locationItems;
+        }
+        $approvedLower = mb_strtolower(self::APPROVED_STATUS, 'UTF-8');
+        $filtered = [];
+        foreach ($locationItems as $item) {
+            $scm = trim((string) ($item['scm'] ?? ''));
+            if ($scm !== '' && !empty($scmItemsByCode[$scm])) {
+                $resolved = ScmService::resolvePvItemStatusFromScmItems($item, $scmItemsByCode[$scm]);
+                if ($resolved !== null && mb_strtolower(trim($resolved), 'UTF-8') !== $approvedLower) {
+                    continue;
+                }
+            }
+            $filtered[] = $item;
+        }
+        return $filtered;
+    }
+
+    /**
+     * Reconcile statusMap and financialByMonth when pv_item rows linked to mixed SCMs still hold stale DB status.
+     *
+     * @param array<int, array<string, mixed>> $mixedScmItems
+     * @param array<string, array<int, array<string, mixed>>> $scmItemsByCode
+     * @param array<string, array{count: int, value: float}> $statusMap
+     * @param array<int, array<string, mixed>> $financialByMonth
+     */
+    private static function reconcileMixedScmStats(array $mixedScmItems, array $scmItemsByCode, array &$statusMap, array &$financialByMonth): void
+    {
+        if (empty($mixedScmItems) || empty($scmItemsByCode)) {
+            return;
+        }
+
+        $approvedLower = mb_strtolower(self::APPROVED_STATUS, 'UTF-8');
+        $oldPvStatuses = [];
+        $newPvStatuses = [];
+
+        foreach ($mixedScmItems as $item) {
+            $pvId = (int) ($item['pv_id'] ?? 0);
+            $oldStatus = mb_strtolower(trim((string) ($item['status'] ?? '')), 'UTF-8');
+            $scm = trim((string) ($item['scm'] ?? ''));
+
+            $resolved = ($scm !== '' && !empty($scmItemsByCode[$scm]))
+                ? ScmService::resolvePvItemStatusFromScmItems($item, $scmItemsByCode[$scm])
+                : null;
+            $newStatus = $resolved !== null ? mb_strtolower(trim($resolved), 'UTF-8') : $oldStatus;
+
+            if ($pvId > 0) {
+                if ($oldStatus !== '') {
+                    $oldPvStatuses[$pvId][$oldStatus] = true;
+                }
+                if ($newStatus !== '') {
+                    $newPvStatuses[$pvId][$newStatus] = true;
+                }
+            }
+
+            if ($newStatus === $oldStatus || $oldStatus === '') {
+                continue;
+            }
+
+            $val = (float) ($item['valor_total'] ?? 0);
+            if (!isset($statusMap[$oldStatus])) {
+                $statusMap[$oldStatus] = ['count' => 0, 'value' => 0.0];
+            }
+            if (!isset($statusMap[$newStatus])) {
+                $statusMap[$newStatus] = ['count' => 0, 'value' => 0.0];
+            }
+            $statusMap[$oldStatus]['value'] = max(0.0, $statusMap[$oldStatus]['value'] - $val);
+            $statusMap[$newStatus]['value'] += $val;
+
+            if ($oldStatus === $approvedLower && $newStatus !== $approvedLower) {
+                self::deductFromFinancialByMonth($financialByMonth, $item, $val);
+            }
+        }
+
+        foreach ($oldPvStatuses as $pvId => $oldSet) {
+            $newSet = $newPvStatuses[$pvId] ?? [];
+            foreach ($oldSet as $st => $_) {
+                if (!isset($newSet[$st]) && isset($statusMap[$st])) {
+                    $statusMap[$st]['count'] = max(0, $statusMap[$st]['count'] - 1);
+                }
+            }
+            foreach ($newSet as $st => $_) {
+                if (!isset($oldSet[$st])) {
+                    if (!isset($statusMap[$st])) {
+                        $statusMap[$st] = ['count' => 0, 'value' => 0.0];
+                    }
+                    $statusMap[$st]['count']++;
+                }
+            }
+        }
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $financialByMonth
+     * @param array<string, mixed> $item
+     */
+    private static function deductFromFinancialByMonth(array &$financialByMonth, array $item, float $val): void
+    {
+        $dataStr = (string) ($item['data'] ?? '');
+        $emitidoMes = strlen($dataStr) >= 7 ? substr($dataStr, 0, 7) : '';
+        $cobradoMes = trim((string) ($item['ciclo'] ?? ''));
+
+        foreach ($financialByMonth as &$row) {
+            $mes = (string) ($row['mes'] ?? '');
+            if ($emitidoMes !== '' && $mes === $emitidoMes && isset($row['emitido'])) {
+                $row['emitido'] = max(0.0, (float) $row['emitido'] - $val);
+            }
+            if ($cobradoMes !== '' && $mes === $cobradoMes && isset($row['cobrado'])) {
+                $row['cobrado'] = max(0.0, (float) $row['cobrado'] - $val);
+            }
+        }
+        unset($row);
     }
 }

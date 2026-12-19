@@ -143,4 +143,154 @@ class PvDashboardBreakdownAndExtractTest extends TestCase
         $this->assertSame(900.0, $byKey['negados']['value']);
         $this->assertSame(3, $byKey['negados']['count']);
     }
+
+    public function testGetStatsReconcilesStaleMixedScmDeniedItemsAcrossCardsAndCharts(): void
+    {
+        $repo = $this->createMock(PvDashboardRepository::class);
+        $repo->method('statusCounts')->willReturn([
+            ['status' => 'SCM aprovado', 'count' => 1, 'totalValue' => '798.22'],
+        ]);
+        $repo->method('financialByMonth')->willReturn([
+            ['mes' => '2026-05', 'emitido' => '798.22', 'cobrado' => '0.00'],
+            ['mes' => '2026-06', 'emitido' => '0.00', 'cobrado' => '798.22'],
+        ]);
+        $repo->method('listApprovedLocationItems')->willReturn([
+            [
+                'pv_id' => 90,
+                'local' => 'MESQDTC',
+                'lpu_origem' => 'lpu_civil',
+                'numero_item' => 710,
+                'descricao_lpu' => 'M-710_RELE DE TEMPO',
+                'descricao' => null,
+                'fatura' => 'lpu',
+                'valor_total' => '521.06',
+                'scm' => '534856',
+                'status' => 'SCM aprovado',
+            ],
+            [
+                'pv_id' => 90,
+                'local' => 'MESQDTC',
+                'lpu_origem' => 'lpu_civil',
+                'numero_item' => 203,
+                'descricao_lpu' => 'M-203_CONECTOR',
+                'descricao' => null,
+                'fatura' => 'lpu',
+                'valor_total' => '277.16',
+                'scm' => '534856',
+                'status' => 'SCM aprovado',
+            ],
+        ]);
+        $repo->method('listMixedScmItemsForDashboard')->willReturn([
+            [
+                'pv_id' => 90,
+                'data' => '2026-05-18',
+                'ciclo' => '2026-06',
+                'lpu_origem' => 'lpu_civil',
+                'numero_item' => 710,
+                'descricao_lpu' => 'M-710_RELE DE TEMPO',
+                'descricao' => null,
+                'fatura' => 'lpu',
+                'valor_total' => '521.06',
+                'scm' => '534856',
+                'status' => 'SCM aprovado',
+            ],
+            [
+                'pv_id' => 90,
+                'data' => '2026-05-18',
+                'ciclo' => '2026-06',
+                'lpu_origem' => 'lpu_civil',
+                'numero_item' => 203,
+                'descricao_lpu' => 'M-203_CONECTOR',
+                'descricao' => null,
+                'fatura' => 'lpu',
+                'valor_total' => '277.16',
+                'scm' => '534856',
+                'status' => 'SCM aprovado',
+            ],
+        ]);
+        $repo->method('getScmItemsByCodes')->with(['534856'])->willReturn([
+            '534856' => [
+                ['servico' => 'M-710 - rele de tempo', 'subtotal_execucao' => 521.06, 'status' => 'SCM aprovado'],
+                ['servico' => 'M-203 - conector', 'subtotal_execucao' => 277.16, 'status' => 'SCM negado'],
+            ],
+        ]);
+        $repo->method('listEquipmentItems')->willReturn([]);
+        $repo->method('listEquipmentSiteAliases')->willReturn([]);
+        $repo->method('topMaterials')->willReturn([]);
+        $repo->method('topServices')->willReturn([]);
+        $repo->method('pvByMonth')->willReturn([]);
+        $repo->method('listLocations')->willReturn([]);
+        $repo->method('totalPvCount')->willReturn(1);
+        $repo->method('totalPvValue')->willReturn(798.22);
+
+        $service = new PvDashboardService($repo);
+        $result = $service->getStats();
+
+        $byKey = [];
+        foreach ($result['statusBreakdown'] as $b) {
+            $byKey[$b['key']] = $b;
+        }
+
+        $this->assertEqualsWithDelta(521.06, $byKey['scm_aprovado']['value'], 0.01);
+        $this->assertSame(1, $byKey['scm_aprovado']['count']);
+        $this->assertEqualsWithDelta(277.16, $byKey['negados']['value'], 0.01);
+        $this->assertSame(1, $byKey['negados']['count']);
+        $this->assertEqualsWithDelta(521.06, $result['totals']['totalFaturado'], 0.01);
+
+        $this->assertEqualsWithDelta(521.06, (float) $result['financialByMonth'][0]['emitido'], 0.01);
+        $this->assertEqualsWithDelta(521.06, (float) $result['financialByMonth'][1]['cobrado'], 0.01);
+        $this->assertEqualsWithDelta(521.06, $result['topLocations'][0]['totalValue'], 0.01);
+    }
+
+    public function testGetStatsDecrementsApprovedPvCountWhenAllItemsOfPvResolveToNegado(): void
+    {
+        $repo = $this->createMock(PvDashboardRepository::class);
+        $repo->method('statusCounts')->willReturn([
+            ['status' => 'SCM aprovado', 'count' => 1, 'totalValue' => '277.16'],
+        ]);
+        $repo->method('financialByMonth')->willReturn([]);
+        $repo->method('listApprovedLocationItems')->willReturn([]);
+        $repo->method('listMixedScmItemsForDashboard')->willReturn([
+            [
+                'pv_id' => 91,
+                'data' => '2026-05-18',
+                'ciclo' => '2026-06',
+                'lpu_origem' => 'lpu_civil',
+                'numero_item' => 203,
+                'descricao_lpu' => 'M-203_CONECTOR',
+                'descricao' => null,
+                'fatura' => 'lpu',
+                'valor_total' => '277.16',
+                'scm' => '534856',
+                'status' => 'SCM aprovado',
+            ],
+        ]);
+        $repo->method('getScmItemsByCodes')->with(['534856'])->willReturn([
+            '534856' => [
+                ['servico' => 'M-710 - rele de tempo', 'subtotal_execucao' => 521.06, 'status' => 'SCM aprovado'],
+                ['servico' => 'M-203 - conector', 'subtotal_execucao' => 277.16, 'status' => 'SCM negado'],
+            ],
+        ]);
+        $repo->method('listEquipmentItems')->willReturn([]);
+        $repo->method('listEquipmentSiteAliases')->willReturn([]);
+        $repo->method('topMaterials')->willReturn([]);
+        $repo->method('topServices')->willReturn([]);
+        $repo->method('pvByMonth')->willReturn([]);
+        $repo->method('listLocations')->willReturn([]);
+        $repo->method('totalPvCount')->willReturn(1);
+        $repo->method('totalPvValue')->willReturn(277.16);
+
+        $service = new PvDashboardService($repo);
+        $result = $service->getStats();
+
+        $byKey = [];
+        foreach ($result['statusBreakdown'] as $b) {
+            $byKey[$b['key']] = $b;
+        }
+
+        $this->assertEqualsWithDelta(0.0, $byKey['scm_aprovado']['value'], 0.01);
+        $this->assertSame(0, $byKey['scm_aprovado']['count']);
+        $this->assertEqualsWithDelta(277.16, $byKey['negados']['value'], 0.01);
+        $this->assertSame(1, $byKey['negados']['count']);
+    }
 }
