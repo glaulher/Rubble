@@ -207,6 +207,21 @@ export function renderMiniBar(canvasId, currentValue, totalValue, color) {
   pvMiniCharts.push(chart);
 }
 
+export function createEmitidoGradient(ctx, bottomY, topY) {
+  const g = ctx.createLinearGradient(0, bottomY, 0, topY);
+  g.addColorStop(0, '#17275c');
+  g.addColorStop(1, '#0ea5e9');
+  return g;
+}
+
+export function createCobradoGradient(ctx, bottomY, topY) {
+  const g = ctx.createLinearGradient(0, bottomY, 0, topY);
+  g.addColorStop(0, '#8b5cf6');
+  g.addColorStop(0.35, '#c026d3');
+  g.addColorStop(1, '#d946ef');
+  return g;
+}
+
 export function renderPvFinancialChart(data) {
   const ctx = document.getElementById('pvFinancialChart');
   if (!ctx || !data || data.length === 0) return;
@@ -214,6 +229,30 @@ export function renderPvFinancialChart(data) {
   const labels = data.map((d) => d.mes);
   const emitido = data.map((d) => parseFloat(d.emitido ?? d.faturado ?? 0));
   const cobrado = data.map((d) => parseFloat(d.cobrado ?? d.previsao ?? 0));
+
+  const legendGradientPlugin = {
+    id: 'pvFinancialLegendGradient',
+    afterDraw(chart) {
+      const legend = chart?.legend;
+      const hitBoxes = legend?.legendHitBoxes;
+      if (!legend || !hitBoxes || hitBoxes.length < 2) return;
+
+      const boxWidth = legend.options?.labels?.boxWidth ?? 20;
+      const boxHeight = legend.options?.labels?.boxHeight ?? 12;
+      const c = chart.ctx;
+
+      [createEmitidoGradient, createCobradoGradient].forEach((buildGradient, idx) => {
+        const hb = hitBoxes[idx];
+        if (!hb) return;
+        const boxX = hb.left;
+        const boxY = hb.top + (hb.height - boxHeight) / 2;
+        c.save();
+        c.fillStyle = buildGradient(c, boxY + boxHeight, boxY);
+        c.fillRect(boxX, boxY, boxWidth, boxHeight);
+        c.restore();
+      });
+    },
+  };
 
   const chart = new Chart(ctx, {
     type: 'bar',
@@ -226,10 +265,7 @@ export function renderPvFinancialChart(data) {
           backgroundColor: function(context) {
             const c = context.chart;
             if (!c.chartArea) return '#0ea5e9';
-            const g = c.ctx.createLinearGradient(0, c.chartArea.bottom, 0, c.chartArea.top);
-            g.addColorStop(0, '#17275c');
-            g.addColorStop(1, '#0ea5e9');
-            return g;
+            return createEmitidoGradient(c.ctx, c.chartArea.bottom, c.chartArea.top);
           },
           borderRadius: 4,
         },
@@ -238,16 +274,14 @@ export function renderPvFinancialChart(data) {
           data: cobrado,
           backgroundColor: function(context) {
             const c = context.chart;
-            if (!c.chartArea) return '#8b5cf6';
-            const g = c.ctx.createLinearGradient(0, c.chartArea.bottom, 0, c.chartArea.top);
-            g.addColorStop(0, '#8b5cf6');
-            g.addColorStop(1, '#c026d3');
-            return g;
+            if (!c.chartArea) return '#c026d3';
+            return createCobradoGradient(c.ctx, c.chartArea.bottom, c.chartArea.top);
           },
           borderRadius: 4,
         },
       ],
     },
+    plugins: [legendGradientPlugin],
     options: {
       responsive: true,
       maintainAspectRatio: false,
@@ -263,7 +297,7 @@ export function renderPvFinancialChart(data) {
               const c = pvChartColors();
               return [
                 { text: 'Emitido (Data PV)', fillStyle: '#163369', strokeStyle: '#163369', lineWidth: 0, datasetIndex: 0, fontColor: c.label },
-                { text: 'Cobrado (Ciclo)', fillStyle: '#8b5cf6', strokeStyle: '#8b5cf6', lineWidth: 0, datasetIndex: 1, fontColor: c.label },
+                { text: 'Cobrado (Ciclo)', fillStyle: '#c026d3', strokeStyle: '#c026d3', lineWidth: 0, datasetIndex: 1, fontColor: c.label },
               ];
             },
           },
