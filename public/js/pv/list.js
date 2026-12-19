@@ -5,10 +5,10 @@ import { getToken } from '/public/js/core/auth.js';
 import { iconButtonHtml } from '/public/js/components/button.js';
 import { PV_STATUSES } from './constants.js';
 import { formatDate, getStatusBadge, generateCicloOptions, updatePvCounter } from './form-utils.js';
-import { deletePv, openStatusModal, closeStatusModal, confirmStatusChange, openPvItemModal, closePvItemModal } from './modals.js?v=5';
-import { openPvEmailModal, sendPvEmail, closePvEmailModal } from './modal-email.js?v=4';
-import { generatePvCSV } from './csv-export.js';
-import { downloadPvPdf } from './pdf-export.js';
+import { deletePv, openStatusModal, closeStatusModal, confirmStatusChange, openPvItemModal, closePvItemModal } from './modals.js?v=6';
+import { openPvEmailModal, sendPvEmail, closePvEmailModal } from './modal-email.js?v=5';
+import { generatePvCSV } from './csv-export.js?v=2';
+import { downloadPvPdf } from './pdf-export.js?v=2';
 
 let pvLimit = 20;
 let pvList = [];

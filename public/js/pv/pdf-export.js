@@ -1,6 +1,19 @@
 import { showToast } from '/public/js/core/dom.js';
 import { formatCurrency } from '/public/js/core/utils.js';
 
+const EXCLUDED_PV_STATUSES = ['scm negado', 'cancelado'];
+
+export function isPvItemExcludedFromTotal(status) {
+  return EXCLUDED_PV_STATUSES.includes(String(status || '').trim().toLowerCase());
+}
+
+export function calculatePvPdfTotal(items) {
+  return (items || []).reduce((sum, item) => {
+    if (isPvItemExcludedFromTotal(item?.status)) return sum;
+    return sum + (parseFloat(item?.valor_total) || 0);
+  }, 0);
+}
+
 export function downloadPvPdf() {
   const pv = pvEmailPvData;
   if (!pv || !pv.itens || pv.itens.length === 0) {
@@ -20,16 +33,17 @@ export function downloadPvPdf() {
   const hasLaudo = pv.itens.some(item => item.laudo && item.laudo !== 'N/A');
 
   const columns = [
-    { key: 'lpuLabel', label: 'LPU Origem', align: 'left', width: 20, visible: true },
+    { key: 'lpuLabel', label: 'LPU Origem', align: 'left', width: 18, visible: true },
     { key: 'numero_item', label: 'N\u00ba', align: 'center', width: 8, visible: true },
-    { key: 'descricao_lpu', label: 'Descri\u00e7\u00e3o LPU', align: 'left', width: 26, visible: true },
-    { key: 'descricao', label: 'Especifica\u00e7\u00e3o', align: 'left', width: 38, visible: true },
-    { key: 'valor', label: 'Valor LPU', align: 'right', width: 18, visible: true },
-    { key: 'valor_flpu', label: 'Valor s/ BDI', align: 'right', width: 18, visible: hasFlpu },
+    { key: 'descricao_lpu', label: 'Descri\u00e7\u00e3o LPU', align: 'left', width: 24, visible: true },
+    { key: 'descricao', label: 'Especifica\u00e7\u00e3o', align: 'left', width: 32, visible: true },
+    { key: 'status', label: 'Status', align: 'center', width: 22, visible: true },
+    { key: 'valor', label: 'Valor LPU', align: 'right', width: 16, visible: true },
+    { key: 'valor_flpu', label: 'Valor s/ BDI', align: 'right', width: 16, visible: hasFlpu },
     { key: 'bdi', label: 'BDI (%)', align: 'right', width: 10, visible: hasFlpu },
-    { key: 'laudo', label: 'Laudo', align: 'center', width: 16, visible: hasLaudo },
+    { key: 'laudo', label: 'Laudo', align: 'center', width: 14, visible: hasLaudo },
     { key: 'quantidade', label: 'Qtd', align: 'right', width: 8, visible: true },
-    { key: 'valor_total', label: 'Valor Total', align: 'right', width: 20, visible: true },
+    { key: 'valor_total', label: 'Valor Total', align: 'right', width: 18, visible: true },
   ];
 
   const visibleCols = columns.filter(c => c.visible);
@@ -61,39 +75,6 @@ export function downloadPvPdf() {
       if (col.align === 'right') textX = x + col.width - textW - 2;
       if (col.align === 'center') textX = x + (col.width - textW) / 2;
       pdf.text(text, textX, yPos + headerH - 2.5);
-      x += col.width;
-    });
-  }
-
-  function drawRow(yPos, item, cols) {
-    let x = margin;
-    cols.forEach(col => {
-      pdf.setFont('Helvetica', 'normal');
-      pdf.setFontSize(8);
-      pdf.setTextColor(51, 65, 85);
-
-      let value;
-      if (col.key === 'lpuLabel') {
-        value = getLpuLabel(item);
-      } else if (col.key === 'valor') {
-        value = formatCurrency(parseFloat(item.valor) || 0);
-      } else if (col.key === 'valor_flpu') {
-        value = item.valor_flpu != null ? formatCurrency(parseFloat(item.valor_flpu)) : '-';
-      } else if (col.key === 'bdi') {
-        value = item.bdi != null ? item.bdi + '%' : '-';
-      } else if (col.key === 'laudo') {
-        value = item.laudo || '-';
-      } else if (col.key === 'valor_total') {
-        value = formatCurrency(parseFloat(item.valor_total) || 0);
-      } else {
-        value = item[col.key] != null ? String(item[col.key]) : '-';
-      }
-
-      const textW = pdf.getTextWidth(value);
-      let textX = x + 2;
-      if (col.align === 'right') textX = x + col.width - textW - 2;
-      if (col.align === 'center') textX = x + (col.width - textW) / 2;
-      pdf.text(value, textX, yPos + rowH - 1.5);
       x += col.width;
     });
   }
@@ -234,7 +215,8 @@ export function downloadPvPdf() {
   drawHeader(y, visibleCols);
   y += headerH;
 
-  let totalGeral = 0;
+  const totalGeral = calculatePvPdfTotal(pv.itens);
+  const hasExcludedItems = pv.itens.some(item => isPvItemExcludedFromTotal(item.status));
 
   pv.itens.forEach((item) => {
     if (y + rowH + 20 > 280) {
@@ -246,6 +228,7 @@ export function downloadPvPdf() {
     const rowHCalc = drawWrappedRow(y, visibleCols, (key) => {
       switch (key) {
         case 'lpuLabel': return getLpuLabel(item);
+        case 'status': return item.status || pv.worst_status || '-';
         case 'valor': return formatCurrency(parseFloat(item.valor) || 0);
         case 'valor_flpu': return item.valor_flpu != null ? formatCurrency(parseFloat(item.valor_flpu)) : '-';
         case 'bdi': return item.bdi != null ? item.bdi + '%' : '-';
@@ -254,7 +237,6 @@ export function downloadPvPdf() {
         default: return item[key] != null ? item[key] : '-';
       }
     });
-    totalGeral += parseFloat(item.valor_total) || 0;
     y += rowHCalc;
   });
 
@@ -280,7 +262,10 @@ export function downloadPvPdf() {
   pdf.setFont('Helvetica', 'normal');
   pdf.setFontSize(8);
   pdf.setTextColor(100, 116, 139);
-  pdf.text('Gerado pelo sistema Rubble', margin, y + 4);
+  const footerNote = hasExcludedItems
+    ? 'Gerado pelo sistema Rubble \u2014 Itens com status SCM negado ou Cancelado n\u00e3o comp\u00f5em o Total Geral.'
+    : 'Gerado pelo sistema Rubble';
+  pdf.text(footerNote, margin, y + 4);
 
   // Build filename
   const safeLocal = (pv.local || '').replace(/[^a-zA-Z0-9_-]/g, '');

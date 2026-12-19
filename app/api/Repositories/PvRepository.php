@@ -139,7 +139,13 @@ class PvRepository extends BaseRepository
         [$where, $types, $params] = $this->buildFilterClause($search, $status, $cycle);
 
         $sql = "
-            SELECT COALESCE(SUM(pi.valor_total), 0) as total_valor
+            SELECT COALESCE(SUM(
+                CASE
+                    WHEN LOWER(TRIM(COALESCE(pi.status, ''))) NOT IN ('scm negado', 'cancelado')
+                    THEN pi.valor_total
+                    ELSE 0
+                END
+            ), 0) as total_valor
             FROM pv
             LEFT JOIN pv_item pi ON pi.pv_id = pv.id
             {$where}

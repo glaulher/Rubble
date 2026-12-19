@@ -9,9 +9,9 @@ class ExportController
 {
     private PvService $service;
 
-    public function __construct()
+    public function __construct(?PvService $service = null)
     {
-        $this->service = new PvService();
+        $this->service = $service ?? new PvService();
     }
 
     /*
@@ -24,7 +24,7 @@ class ExportController
     {
         try {
             $search = trim($_GET['search'] ?? '');
-            $limit = (int) ($_GET['limit'] ?? 500);
+            $limit = (int) ($_GET['limit'] ?? 99999);
             $offset = (int) ($_GET['offset'] ?? 0);
             $status = isset($_GET['status']) && $_GET['status'] !== ''
                 ? $_GET['status']

@@ -2,6 +2,55 @@ import { showToast } from '/public/js/core/dom.js';
 import { downloadCSV } from '/public/js/utils/csv.js';
 import { sanitizeCSV } from '/public/js/core/utils.js';
 
+export function buildPvCsvRows(list) {
+  const formatVal = (v) =>
+    v != null ? parseFloat(v).toLocaleString('pt-BR', { minimumFractionDigits: 2 }) : '';
+
+  const rows = [];
+  (list || []).forEach(({ pv, itens }) => {
+    if (!itens || itens.length === 0) {
+      rows.push([
+        sanitizeCSV(pv.numero_pv),
+        sanitizeCSV(pv.data),
+        sanitizeCSV(pv.ciclo),
+        sanitizeCSV(pv.local),
+        sanitizeCSV(pv.worst_status),
+        sanitizeCSV(pv.os),
+        sanitizeCSV(pv.ral),
+        sanitizeCSV(pv.equipamento),
+        '', '', '', '', '', '', '', '', '', '', '',
+      ]);
+      return;
+    }
+
+    itens.forEach((item) => {
+      rows.push([
+        sanitizeCSV(pv.numero_pv),
+        sanitizeCSV(pv.data),
+        sanitizeCSV(pv.ciclo),
+        sanitizeCSV(pv.local),
+        sanitizeCSV(item.status || pv.worst_status),
+        sanitizeCSV(pv.os),
+        sanitizeCSV(pv.ral),
+        sanitizeCSV(pv.equipamento),
+        sanitizeCSV(item.lpu_origem),
+        item.numero_item ?? '',
+        sanitizeCSV(item.descricao_lpu),
+        sanitizeCSV(item.descricao),
+        formatVal(item.valor),
+        item.quantidade ?? '',
+        formatVal(item.valor_total),
+        item.bdi ?? '',
+        sanitizeCSV(item.fatura),
+        sanitizeCSV(item.scm),
+        sanitizeCSV(item.laudo),
+      ]);
+    });
+  });
+
+  return rows;
+}
+
 export async function generatePvCSV() {
   try {
     let url = `/app/api/index.php?route=pv&action=export-csv&search=${encodeURIComponent(pvSearch)}`;
@@ -39,51 +88,12 @@ export async function generatePvCSV() {
       'Laudo',
     ].join(';');
 
-    const formatVal = (v) => v != null ? parseFloat(v).toLocaleString('pt-BR', { minimumFractionDigits: 2 }) : '';
-
+    const rows = buildPvCsvRows(list);
     downloadCSV(
       pvSearch ? `pv_${pvSearch}.csv` : 'pv_completo.csv',
       header,
       (addRow) => {
-        list.forEach(({ pv, itens }) => {
-          if (!itens || itens.length === 0) {
-            addRow([
-              sanitizeCSV(pv.numero_pv),
-              sanitizeCSV(pv.data),
-              sanitizeCSV(pv.ciclo),
-              sanitizeCSV(pv.local),
-              sanitizeCSV(pv.worst_status),
-              sanitizeCSV(pv.os),
-              sanitizeCSV(pv.ral),
-              sanitizeCSV(pv.equipamento),
-              '', '', '', '', '', '', '', '', '', '',
-            ]);
-            return;
-          }
-          itens.forEach((item) => {
-            addRow([
-              sanitizeCSV(pv.numero_pv),
-              sanitizeCSV(pv.data),
-              sanitizeCSV(pv.ciclo),
-              sanitizeCSV(pv.local),
-              sanitizeCSV(pv.worst_status),
-              sanitizeCSV(pv.os),
-              sanitizeCSV(pv.ral),
-              sanitizeCSV(pv.equipamento),
-              sanitizeCSV(item.lpu_origem),
-              item.numero_item ?? '',
-              sanitizeCSV(item.descricao_lpu),
-              sanitizeCSV(item.descricao),
-              formatVal(item.valor),
-              item.quantidade ?? '',
-              formatVal(item.valor_total),
-              item.bdi ?? '',
-              sanitizeCSV(item.fatura),
-              sanitizeCSV(item.scm),
-              sanitizeCSV(item.laudo),
-            ]);
-          });
-        });
+        rows.forEach((row) => addRow(row));
       }
     );
 
