@@ -31,6 +31,19 @@ export function pvChartColors() {
   };
 }
 
+export function pvTooltipStyle() {
+  const dark = isDarkMode();
+  return {
+    backgroundColor: dark ? '#0f172a' : '#1e293b',
+    titleColor: '#f8fafc',
+    bodyColor: '#e2e8f0',
+    borderColor: dark ? '#334155' : '#475569',
+    borderWidth: 1,
+    padding: 10,
+    cornerRadius: 8,
+  };
+}
+
 let pvCharts = [];
 let pvMiniCharts = [];
 
@@ -340,6 +353,7 @@ export function renderPvFinancialChart(data) {
           },
         },
         tooltip: {
+          ...pvTooltipStyle(),
           callbacks: {
             label: (ctx) => ctx.dataset.label + ': R$ ' + pvFormatCurrency(ctx.parsed.y),
           },
@@ -421,6 +435,7 @@ export function renderPvParetoChart(data) {
       plugins: {
         legend: { display: false },
         tooltip: {
+          ...pvTooltipStyle(),
           callbacks: {
             label: (ctx) => {
               if (ctx.datasetIndex === 0) return 'Valor: R$ ' + pvFormatCurrency(ctx.parsed.y);
@@ -515,6 +530,7 @@ export function renderPvHorizontalChart(ctxId, data, getLabel, getValue, xTitle,
       plugins: {
         legend: { display: false },
         tooltip: {
+          ...pvTooltipStyle(),
           callbacks: {
             title: (items) => {
               const idx = items?.[0]?.dataIndex;

@@ -5,6 +5,8 @@ import {
   renderPvFinancialChart,
   renderPvStatusCards,
   renderPvHorizontalChart,
+  renderPvParetoChart,
+  pvTooltipStyle,
   pvFormatQuantity,
   destroyPvCharts,
   createEmitidoGradient,
@@ -268,5 +270,36 @@ describe('PV Dashboard - Emissão vs Cobrança por Mês (SCM Aprovado)', () => {
     expect(capturedConfig.options.scales.x.ticks.callback(140)).toBe('140');
     expect(capturedConfig.options.plugins.tooltip.callbacks.label({ parsed: { x: 140 } })).toBe('Quantidade: 140');
     expect(capturedConfig.options.plugins.tooltip.callbacks.afterLabel({ dataIndex: 0 })).toBe('Valor Total: R$ 50.40');
+  });
+
+  it('uses an opaque tooltip background across PV dashboard charts', () => {
+    const style = pvTooltipStyle();
+    expect(style.backgroundColor).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(style.borderWidth).toBe(1);
+
+    const configs = [];
+    globalThis.Chart = class {
+      constructor(_ctx, config) {
+        configs.push(config);
+      }
+      destroy() {}
+    };
+
+    renderPvFinancialChart([{ mes: '2026-05', emitido: '100', cobrado: '200' }]);
+    renderPvParetoChart([{ local: 'RJOEN', totalValue: 1000 }]);
+    renderPvHorizontalChart(
+      'pvMaterialsChart',
+      [{ descricao_lpu: 'Item', descricao: '', quantidade: '1', valorTotal: '100' }],
+      (d) => d.descricao_lpu,
+      (d) => parseFloat(d.valorTotal),
+      'Valor'
+    );
+
+    expect(configs).toHaveLength(3);
+    configs.forEach((cfg) => {
+      expect(cfg.options.plugins.tooltip.backgroundColor).toBe(style.backgroundColor);
+      expect(cfg.options.plugins.tooltip.titleColor).toBe('#f8fafc');
+      expect(cfg.options.plugins.tooltip.bodyColor).toBe('#e2e8f0');
+    });
   });
 });
