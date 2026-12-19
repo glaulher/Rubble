@@ -6,6 +6,7 @@ import {
   renderPvStatusCards,
   renderPvHorizontalChart,
   renderPvParetoChart,
+  renderPvItemsTable,
   pvTooltipStyle,
   pvFormatQuantity,
   destroyPvCharts,
@@ -301,5 +302,54 @@ describe('PV Dashboard - Emissão vs Cobrança por Mês (SCM Aprovado)', () => {
       expect(cfg.options.plugins.tooltip.titleColor).toBe('#f8fafc');
       expect(cfg.options.plugins.tooltip.bodyColor).toBe('#e2e8f0');
     });
+  });
+
+  it('renders the approved items table with LPU/FLPU, blank item number for FLPU, and filters safely', () => {
+    expect(dashboardViewHtml).toContain('id="pvItemsTable"');
+    expect(dashboardViewHtml).toContain('id="pvItemsTableBody"');
+    expect(dashboardViewHtml).toContain('Nº Item LPU');
+    expect(dashboardViewHtml).toContain('Nome do Material');
+    expect(dashboardViewHtml).toContain('Qtd.');
+    expect(dashboardViewHtml).toContain('Valor Unitário');
+    expect(dashboardViewHtml).toContain('Total');
+
+    renderPvItemsTable([
+      { tipo: 'LPU', numeroItem: '66', nome: 'FILTRO G4', quantidade: 10, valorUnitario: 143.55, valorTotal: 1435.50 },
+      { tipo: 'FLPU', numeroItem: '', nome: '<script>alert(1)</script> Oleo', quantidade: 2.5, valorUnitario: 400.00, valorTotal: 1000.00 },
+    ]);
+
+    const tbody = document.getElementById('pvItemsTableBody');
+    const rows = tbody.querySelectorAll('tr');
+    expect(rows).toHaveLength(2);
+
+    const lpuCells = rows[0].querySelectorAll('td');
+    expect(lpuCells[0].textContent.trim()).toBe('LPU');
+    expect(lpuCells[1].textContent.trim()).toBe('66');
+    expect(lpuCells[2].textContent.trim()).toBe('FILTRO G4');
+    expect(lpuCells[3].textContent.trim()).toBe('10');
+    expect(lpuCells[4].textContent.trim()).toBe('R$ 143,55');
+    expect(lpuCells[5].textContent.trim()).toBe('R$ 1.435,50');
+
+    const flpuCells = rows[1].querySelectorAll('td');
+    expect(flpuCells[0].textContent.trim()).toBe('FLPU');
+    expect(flpuCells[1].textContent.trim()).toBe('');
+    expect(flpuCells[2].innerHTML).not.toContain('<script>');
+    expect(flpuCells[3].textContent.trim()).toBe('2,50');
+    expect(flpuCells[4].textContent.trim()).toBe('R$ 400,00');
+    expect(flpuCells[5].textContent.trim()).toBe('R$ 1.000,00');
+
+    const typeFilter = document.getElementById('pvItemsTypeFilter');
+    typeFilter.value = 'FLPU';
+    typeFilter.dispatchEvent(new Event('change'));
+    expect(tbody.querySelectorAll('tr')).toHaveLength(1);
+    expect(tbody.querySelectorAll('tr')[0].querySelectorAll('td')[0].textContent.trim()).toBe('FLPU');
+
+    typeFilter.value = 'ALL';
+    typeFilter.dispatchEvent(new Event('change'));
+    const search = document.getElementById('pvItemsSearch');
+    search.value = '66';
+    search.dispatchEvent(new Event('input'));
+    expect(tbody.querySelectorAll('tr')).toHaveLength(1);
+    expect(tbody.querySelectorAll('tr')[0].querySelectorAll('td')[2].textContent.trim()).toBe('FILTRO G4');
   });
 });

@@ -855,4 +855,20 @@ button:disabled { cursor: not-allowed; }
   background-color: #1e2536 !important;
 }
 
+.dark #pvItemsTableBody tr:hover {
+  background-color: #1e2536 !important;
+}
+
+.dark .pv-badge-lpu {
+  background-color: rgba(14, 165, 233, 0.15) !important;
+  color: #38bdf8 !important;
+  border-color: rgba(56, 189, 248, 0.35) !important;
+}
+
+.dark .pv-badge-flpu {
+  background-color: rgba(217, 70, 239, 0.15) !important;
+  color: #e879f9 !important;
+  border-color: rgba(232, 121, 249, 0.35) !important;
+}
+
 

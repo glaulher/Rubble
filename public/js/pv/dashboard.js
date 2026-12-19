@@ -1,4 +1,4 @@
-import { isDarkMode } from '/public/js/core/utils.js';
+import { isDarkMode, escapeHtml } from '/public/js/core/utils.js';
 import { generateReport } from '/public/js/utils/report.js?v=3';
 
 export function pvBarGradient(ctx, chartArea) {
@@ -138,6 +138,7 @@ export async function initPvDashboard() {
       }
     );
     renderPvHorizontalChart('pvEquipmentChart', json.topEquipment, (d) => d.equipamento + ' - ' + d.local, (d) => parseFloat(d.totalValue), 'Valor Total (R$)');
+    renderPvItemsTable(json.itemsTable || []);
 
     const locationList = document.getElementById('locationList');
     if (json.locations && locationList.options.length === 0) {
@@ -589,5 +590,97 @@ export function renderPvHorizontalChart(ctxId, data, getLabel, getValue, xTitle,
   });
 
   pvCharts.push(chart);
+}
+
+let pvItemsTableData = [];
+
+export function renderPvItemsTable(items) {
+  pvItemsTableData = Array.isArray(items) ? items : [];
+  attachPvItemsTableListeners();
+  applyPvItemsTableFilters();
+}
+
+function attachPvItemsTableListeners() {
+  const typeSelect = document.getElementById('pvItemsTypeFilter');
+  const searchInput = document.getElementById('pvItemsSearch');
+
+  if (typeSelect && !typeSelect.dataset.listenerAttached) {
+    typeSelect.dataset.listenerAttached = 'true';
+    typeSelect.addEventListener('change', applyPvItemsTableFilters);
+  }
+  if (searchInput && !searchInput.dataset.listenerAttached) {
+    searchInput.dataset.listenerAttached = 'true';
+    searchInput.addEventListener('input', applyPvItemsTableFilters);
+  }
+}
+
+function applyPvItemsTableFilters() {
+  const tbody = document.getElementById('pvItemsTableBody');
+  const tfoot = document.getElementById('pvItemsTableFoot');
+  const countEl = document.getElementById('pvItemsTableCount');
+  if (!tbody) return;
+
+  const typeVal = (document.getElementById('pvItemsTypeFilter')?.value || 'ALL').toUpperCase();
+  const query = (document.getElementById('pvItemsSearch')?.value || '').trim().toLowerCase();
+
+  const filtered = pvItemsTableData.filter((row) => {
+    const tipo = String(row.tipo || 'LPU').toUpperCase();
+    if (typeVal !== 'ALL' && tipo !== typeVal) return false;
+    if (!query) return true;
+    const nome = String(row.nome || '').toLowerCase();
+    const num = String(row.numeroItem || '').toLowerCase();
+    return nome.includes(query) || num.includes(query);
+  });
+
+  if (countEl) {
+    countEl.textContent = filtered.length === 1 ? '1 item encontrado' : `${filtered.length} itens encontrados`;
+  }
+
+  if (filtered.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="6" class="px-3 py-6 text-center text-slate-400">Nenhum item encontrado</td></tr>';
+    if (tfoot) tfoot.innerHTML = '';
+    return;
+  }
+
+  let sumQty = 0;
+  let sumTotal = 0;
+
+  tbody.innerHTML = filtered.map((row) => {
+    const tipo = String(row.tipo || 'LPU').toUpperCase() === 'FLPU' ? 'FLPU' : 'LPU';
+    const numeroItem = tipo === 'FLPU' ? '' : String(row.numeroItem || '');
+    const qty = parseFloat(row.quantidade || 0) || 0;
+    const unit = parseFloat(row.valorUnitario || 0) || 0;
+    const total = parseFloat(row.valorTotal || 0) || 0;
+    sumQty += qty;
+    sumTotal += total;
+
+    const badgeClass = tipo === 'FLPU'
+      ? 'pv-badge-flpu bg-fuchsia-100 text-fuchsia-800 border-fuchsia-200'
+      : 'pv-badge-lpu bg-sky-100 text-sky-800 border-sky-200';
+
+    return `
+      <tr class="hover:bg-slate-50 transition-colors">
+        <td class="px-3 py-2.5 whitespace-nowrap">
+          <span class="inline-block px-2 py-0.5 text-xs font-semibold rounded-full border ${badgeClass}">${escapeHtml(tipo)}</span>
+        </td>
+        <td class="px-3 py-2.5 whitespace-nowrap text-slate-600">${escapeHtml(numeroItem)}</td>
+        <td class="px-3 py-2.5 text-slate-800">${escapeHtml(String(row.nome || ''))}</td>
+        <td class="px-3 py-2.5 whitespace-nowrap text-right text-slate-700">${pvFormatQuantity(qty)}</td>
+        <td class="px-3 py-2.5 whitespace-nowrap text-right text-slate-700">R$ ${pvFormatCurrency(unit)}</td>
+        <td class="px-3 py-2.5 whitespace-nowrap text-right font-medium text-slate-900">R$ ${pvFormatCurrency(total)}</td>
+      </tr>
+    `;
+  }).join('');
+
+  if (tfoot) {
+    tfoot.innerHTML = `
+      <tr>
+        <td colspan="3" class="px-3 py-2.5 text-left text-slate-700">Total Geral (${filtered.length} itens)</td>
+        <td class="px-3 py-2.5 text-right text-slate-700">${pvFormatQuantity(sumQty)}</td>
+        <td class="px-3 py-2.5 text-right text-slate-500">—</td>
+        <td class="px-3 py-2.5 text-right text-slate-900">R$ ${pvFormatCurrency(sumTotal)}</td>
+      </tr>
+    `;
+  }
 }
 
