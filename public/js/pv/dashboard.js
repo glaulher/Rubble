@@ -24,11 +24,48 @@ export function pvHbarGradient(ctx, chartArea) {
 export function pvChartColors() {
   const dark = isDarkMode();
   return {
-    grid: dark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)',
-    tick: dark ? '#cbd5e1' : '#64748b',
-    title: dark ? '#e2e8f0' : '#475569',
-    label: dark ? '#f1f5f9' : '#334155',
+    grid: dark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)',
+    tick: dark ? '#cbd5e1' : '#334155',
+    title: dark ? '#e2e8f0' : '#1e293b',
+    label: dark ? '#f1f5f9' : '#0f172a',
   };
+}
+
+export function updatePvChartsTheme() {
+  const colors = pvChartColors();
+  const tooltipStyle = pvTooltipStyle();
+
+  pvCharts.forEach((chart) => {
+    const opts = chart?.options;
+    if (!opts) return;
+
+    if (opts.scales) {
+      Object.values(opts.scales).forEach((scale) => {
+        if (!scale) return;
+        if (scale.ticks) scale.ticks.color = colors.tick;
+        if (scale.title) scale.title.color = colors.title;
+        if (scale.grid && scale.grid.drawOnChartArea !== false) {
+          scale.grid.color = colors.grid;
+        }
+      });
+    }
+
+    if (opts.plugins?.legend?.labels) {
+      opts.plugins.legend.labels.color = colors.label;
+    }
+    if (opts.plugins?.tooltip && typeof opts.plugins.tooltip === 'object') {
+      Object.assign(opts.plugins.tooltip, tooltipStyle);
+    }
+
+    if (typeof chart.update === 'function') {
+      chart.update('none');
+    }
+  });
+}
+
+if (typeof window !== 'undefined' && !window.__pvDashboardThemeListener) {
+  window.__pvDashboardThemeListener = true;
+  window.addEventListener('themechange', updatePvChartsTheme);
 }
 
 export function pvTooltipStyle() {
@@ -659,15 +696,15 @@ function applyPvItemsTableFilters() {
       : 'pv-badge-lpu bg-sky-100 text-sky-800 border-sky-200';
 
     return `
-      <tr class="hover:bg-slate-50 transition-colors">
+      <tr class="even:bg-slate-50 hover:bg-sky-50/60 transition-colors">
         <td class="px-3 py-2.5 whitespace-nowrap">
           <span class="inline-block px-2 py-0.5 text-xs font-semibold rounded-full border ${badgeClass}">${escapeHtml(tipo)}</span>
         </td>
-        <td class="px-3 py-2.5 whitespace-nowrap text-slate-600">${escapeHtml(numeroItem)}</td>
-        <td class="px-3 py-2.5 text-slate-800">${escapeHtml(String(row.nome || ''))}</td>
-        <td class="px-3 py-2.5 whitespace-nowrap text-right text-slate-700">${pvFormatQuantity(qty)}</td>
-        <td class="px-3 py-2.5 whitespace-nowrap text-right text-slate-700">R$ ${pvFormatCurrency(unit)}</td>
-        <td class="px-3 py-2.5 whitespace-nowrap text-right font-medium text-slate-900">R$ ${pvFormatCurrency(total)}</td>
+        <td class="px-3 py-2.5 whitespace-nowrap font-medium text-slate-800">${escapeHtml(numeroItem)}</td>
+        <td class="px-3 py-2.5 text-slate-900">${escapeHtml(String(row.nome || ''))}</td>
+        <td class="px-3 py-2.5 whitespace-nowrap text-right text-slate-800">${pvFormatQuantity(qty)}</td>
+        <td class="px-3 py-2.5 whitespace-nowrap text-right text-slate-800">R$ ${pvFormatCurrency(unit)}</td>
+        <td class="px-3 py-2.5 whitespace-nowrap text-right font-semibold text-slate-900">R$ ${pvFormatCurrency(total)}</td>
       </tr>
     `;
   }).join('');
@@ -675,9 +712,9 @@ function applyPvItemsTableFilters() {
   if (tfoot) {
     tfoot.innerHTML = `
       <tr>
-        <td colspan="3" class="px-3 py-2.5 text-left text-slate-700">Total Geral (${filtered.length} itens)</td>
-        <td class="px-3 py-2.5 text-right text-slate-700">${pvFormatQuantity(sumQty)}</td>
-        <td class="px-3 py-2.5 text-right text-slate-500">—</td>
+        <td colspan="3" class="px-3 py-2.5 text-left text-slate-800">Total Geral (${filtered.length} itens)</td>
+        <td class="px-3 py-2.5 text-right text-slate-800">${pvFormatQuantity(sumQty)}</td>
+        <td class="px-3 py-2.5 text-right text-slate-700">—</td>
         <td class="px-3 py-2.5 text-right text-slate-900">R$ ${pvFormatCurrency(sumTotal)}</td>
       </tr>
     `;

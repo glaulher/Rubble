@@ -7,6 +7,7 @@ import {
   renderPvHorizontalChart,
   renderPvParetoChart,
   renderPvItemsTable,
+  pvChartColors,
   pvTooltipStyle,
   pvFormatQuantity,
   destroyPvCharts,
@@ -351,5 +352,37 @@ describe('PV Dashboard - Emissão vs Cobrança por Mês (SCM Aprovado)', () => {
     search.dispatchEvent(new Event('input'));
     expect(tbody.querySelectorAll('tr')).toHaveLength(1);
     expect(tbody.querySelectorAll('tr')[0].querySelectorAll('td')[2].textContent.trim()).toBe('FILTRO G4');
+    expect(tbody.querySelectorAll('tr')[0].querySelectorAll('td')[1].className).toContain('text-slate-800');
+  });
+
+  it('uses high-contrast light-mode chart colors and updates active charts on themechange', () => {
+    document.documentElement.classList.remove('dark');
+    const light = pvChartColors();
+    expect(light.tick).toBe('#334155');
+    expect(light.title).toBe('#1e293b');
+    expect(light.label).toBe('#0f172a');
+
+    document.documentElement.classList.add('dark');
+    let updateCalled = false;
+    let capturedConfig = null;
+    globalThis.Chart = class {
+      constructor(_ctx, config) {
+        capturedConfig = config;
+        this.options = config.options;
+      }
+      update() { updateCalled = true; }
+      destroy() {}
+    };
+
+    renderPvFinancialChart([{ mes: '2026-05', emitido: '100', cobrado: '200' }]);
+    expect(capturedConfig.options.scales.y.ticks.color).toBe('#cbd5e1');
+
+    document.documentElement.classList.remove('dark');
+    window.dispatchEvent(new Event('themechange'));
+
+    expect(updateCalled).toBe(true);
+    expect(capturedConfig.options.scales.y.ticks.color).toBe('#334155');
+    expect(capturedConfig.options.scales.y.title.color).toBe('#1e293b');
+    expect(capturedConfig.options.scales.x.ticks.color).toBe('#334155');
   });
 });
