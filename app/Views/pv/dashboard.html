@@ -61,25 +61,85 @@
       </div>
     </div>
 
-    <!-- Status Cards Row -->
+    <!-- Status Cards Row (Funil Gerencial) -->
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4 mb-10">
       <div
-        id="pvCardCancelados"
+        id="pvCardScmAprovado"
         class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 hidden"
       >
         <p class="text-xs font-medium text-slate-500 uppercase tracking-wide">
-          Cancelados
+          Faturado
         </p>
-        <p class="text-2xl font-light text-gray-600 mt-1">
+        <p class="text-2xl font-light text-cyan-600 mt-1">
           R$
-          <span id="pvCanceladosVal">0,00</span>
+          <span id="pvScmAprovado">0,00</span>
         </p>
-        <p class="text-sm text-slate-500 mt-0.5">
-          <span id="pvCanceladosCount">0</span>
+        <p class="text-sm text-cyan-600 mt-0.5">
+          <span id="pvScmAprovadoCount">0</span>
           PVs
         </p>
         <div class="mt-2" style="height: 40px">
-          <canvas id="pvSparkCancelados"></canvas>
+          <canvas id="pvSparkScmAprovado"></canvas>
+        </div>
+      </div>
+
+      <div
+        id="pvCardAguardandoLiberacao"
+        class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 hidden"
+      >
+        <p class="text-xs font-medium text-slate-500 uppercase tracking-wide">
+          Aguardando Liberação
+        </p>
+        <p class="text-2xl font-light text-amber-600 mt-1">
+          R$
+          <span id="pvAguardandoLiberacaoVal">0,00</span>
+        </p>
+        <p class="text-sm text-amber-600 mt-0.5">
+          <span id="pvAguardandoLiberacaoCount">0</span>
+          PVs
+        </p>
+        <div class="mt-2" style="height: 40px">
+          <canvas id="pvSparkAguardandoLiberacao"></canvas>
+        </div>
+      </div>
+
+      <div
+        id="pvCardLiberadoExecucao"
+        class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 hidden"
+      >
+        <p class="text-xs font-medium text-slate-500 uppercase tracking-wide">
+          Liberado p/ Execução
+        </p>
+        <p class="text-2xl font-light text-green-600 mt-1">
+          R$
+          <span id="pvLiberadoExecucaoVal">0,00</span>
+        </p>
+        <p class="text-sm text-green-600 mt-0.5">
+          <span id="pvLiberadoExecucaoCount">0</span>
+          PVs
+        </p>
+        <div class="mt-2" style="height: 40px">
+          <canvas id="pvSparkLiberadoExecucao"></canvas>
+        </div>
+      </div>
+
+      <div
+        id="pvCardScmEnviado"
+        class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 hidden"
+      >
+        <p class="text-xs font-medium text-slate-500 uppercase tracking-wide">
+          Em Análise SCM
+        </p>
+        <p class="text-2xl font-light text-violet-600 mt-1">
+          R$
+          <span id="pvScmEnviadoVal">0,00</span>
+        </p>
+        <p class="text-sm text-violet-600 mt-0.5">
+          <span id="pvScmEnviadoCount">0</span>
+          PVs
+        </p>
+        <div class="mt-2" style="height: 40px">
+          <canvas id="pvSparkScmEnviado"></canvas>
         </div>
       </div>
 
@@ -104,71 +164,11 @@
       </div>
 
       <div
-        id="pvCardScmAprovado"
-        class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 hidden"
-      >
-        <p class="text-xs font-medium text-slate-500 uppercase tracking-wide">
-          Faturado
-        </p>
-        <p class="text-2xl font-light text-cyan-600 mt-1">
-          R$
-          <span id="pvScmAprovado">0,00</span>
-        </p>
-        <p class="text-sm text-cyan-600 mt-0.5">
-          <span id="pvScmAprovadoCount">0</span>
-          PVs
-        </p>
-        <div class="mt-2" style="height: 40px">
-          <canvas id="pvSparkScmAprovado"></canvas>
-        </div>
-      </div>
-
-      <div
-        id="pvCardSemAprovacao"
-        class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 hidden"
-      >
-        <p class="text-xs font-medium text-slate-500 uppercase tracking-wide">
-          Sem Aprovação
-        </p>
-        <p class="text-2xl font-light text-amber-600 mt-1">
-          R$
-          <span id="pvSemAprovacao">0,00</span>
-        </p>
-        <p class="text-sm text-amber-600 mt-0.5">
-          <span id="pvSemAprovacaoCount">0</span>
-          PVs
-        </p>
-        <div class="mt-2" style="height: 40px">
-          <canvas id="pvSparkSemAprovacao"></canvas>
-        </div>
-      </div>
-
-      <div
-        id="pvCardAprovadoExec"
-        class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 hidden"
-      >
-        <p class="text-xs font-medium text-slate-500 uppercase tracking-wide">
-          Aprovado Exec./Aq.
-        </p>
-        <p class="text-2xl font-light text-green-600 mt-1">
-          R$
-          <span id="pvAprovadoExecVal">0,00</span>
-        </p>
-        <p class="text-sm text-green-600 mt-0.5">
-          <span id="pvAprovadoExecCount">0</span>
-          PVs
-        </p>
-        <div class="mt-2" style="height: 40px">
-          <canvas id="pvSparkAprovadoExec"></canvas>
-        </div>
-      </div>
-
-      <div
         id="pvCardTotalGeral"
         class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 hidden"
       >
         <p class="text-xs font-medium text-slate-500 uppercase tracking-wide">
-          Total Geral PVs
+          Carteira Ativa
         </p>
         <p class="text-2xl font-light text-slate-800 mt-1">
           R$
@@ -176,7 +176,7 @@
         </p>
         <p class="text-sm text-slate-500 mt-0.5">
           <span id="pvTotalGeralCount">0</span>
-          PVs
+          PVs <span class="text-[11px] opacity-75">(exceto canceladas)</span>
         </p>
         <div class="mt-2" style="height: 40px">
           <canvas id="pvSparkTotalGeral"></canvas>

@@ -120,30 +120,47 @@ describe('PV Dashboard - Emissão vs Cobrança por Mês (SCM Aprovado)', () => {
     ]);
   });
 
-  it('renders separate Cancelados and Negados status cards with individual values and counts', () => {
+  it('renders the 6 executive funnel cards without Cancelados and shows Carteira Ativa', () => {
     globalThis.Chart = class {
       constructor() {}
       destroy() {}
     };
 
-    expect(dashboardViewHtml).toContain('id="pvCardCancelados"');
+    expect(dashboardViewHtml).toContain('id="pvCardScmAprovado"');
+    expect(dashboardViewHtml).toContain('id="pvCardAguardandoLiberacao"');
+    expect(dashboardViewHtml).toContain('id="pvCardLiberadoExecucao"');
+    expect(dashboardViewHtml).toContain('id="pvCardScmEnviado"');
     expect(dashboardViewHtml).toContain('id="pvCardNegados"');
-    expect(dashboardViewHtml).not.toContain('id="pvCardCanceladosNegados"');
+    expect(dashboardViewHtml).toContain('id="pvCardTotalGeral"');
+    expect(dashboardViewHtml).not.toContain('id="pvCardCancelados"');
+    expect(dashboardViewHtml).toContain('Carteira Ativa');
+    expect(dashboardViewHtml).toContain('exceto canceladas');
 
     renderPvStatusCards({
       statusTotalValue: 10000,
       statusBreakdown: [
-        { key: 'cancelados', label: 'Cancelados', value: 1500, count: 2, type: 'value' },
-        { key: 'negados', label: 'Negados', value: 900, count: 3, type: 'value' },
+        { key: 'scm_aprovado', label: 'Faturado', value: 5000, count: 5, type: 'value' },
+        { key: 'aguardando_liberacao', label: 'Aguardando Liberação', value: 2000, count: 4, type: 'value' },
+        { key: 'liberado_execucao', label: 'Liberado p/ Execução', value: 1500, count: 3, type: 'value' },
+        { key: 'scm_enviado', label: 'Em Análise SCM', value: 600, count: 2, type: 'value' },
+        { key: 'negados', label: 'Negados', value: 900, count: 1, type: 'value' },
+        { key: 'total_geral', label: 'Carteira Ativa', value: 10000, count: 15, type: 'value' },
       ],
     });
 
-    expect(document.getElementById('pvCanceladosVal').textContent).toBe('1.500,00');
-    expect(document.getElementById('pvCanceladosCount').textContent).toBe('2');
+    expect(document.getElementById('pvScmAprovado').textContent).toBe('5.000,00');
+    expect(document.getElementById('pvScmAprovadoCount').textContent).toBe('5');
+    expect(document.getElementById('pvAguardandoLiberacaoVal').textContent).toBe('2.000,00');
+    expect(document.getElementById('pvAguardandoLiberacaoCount').textContent).toBe('4');
+    expect(document.getElementById('pvLiberadoExecucaoVal').textContent).toBe('1.500,00');
+    expect(document.getElementById('pvLiberadoExecucaoCount').textContent).toBe('3');
+    expect(document.getElementById('pvScmEnviadoVal').textContent).toBe('600,00');
+    expect(document.getElementById('pvScmEnviadoCount').textContent).toBe('2');
     expect(document.getElementById('pvNegadosVal').textContent).toBe('900,00');
-    expect(document.getElementById('pvNegadosCount').textContent).toBe('3');
-    expect(document.getElementById('pvCardCancelados').classList.contains('hidden')).toBe(false);
-    expect(document.getElementById('pvCardNegados').classList.contains('hidden')).toBe(false);
+    expect(document.getElementById('pvNegadosCount').textContent).toBe('1');
+    expect(document.getElementById('pvTotalGeral').textContent).toBe('10.000,00');
+    expect(document.getElementById('pvTotalGeralCount').textContent).toBe('15');
+    expect(document.getElementById('pvCardScmEnviado').classList.contains('hidden')).toBe(false);
   });
 
   it('renders horizontal charts ordered from largest to smallest (top to bottom) without reversing', () => {

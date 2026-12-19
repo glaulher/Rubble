@@ -211,12 +211,12 @@ export function renderPvStatusCards(data) {
   const totalValue = data.statusTotalValue || 1;
 
   const cardConfig = {
-    cancelados: { el: 'pvCardCancelados', valueEl: 'pvCanceladosVal', sparkEl: 'pvSparkCancelados', color: '#6b7280', type: 'value' },
-    negados: { el: 'pvCardNegados', valueEl: 'pvNegadosVal', sparkEl: 'pvSparkNegados', color: '#dc2626', type: 'value' },
-    scm_aprovado: { el: 'pvCardScmAprovado', valueEl: 'pvScmAprovado', sparkEl: 'pvSparkScmAprovado', color: '#06b6d4', type: 'value' },
-    sem_aprovacao: { el: 'pvCardSemAprovacao', valueEl: 'pvSemAprovacao', sparkEl: 'pvSparkSemAprovacao', color: '#d97706', type: 'value' },
-    aprovado_exec_aquisicao: { el: 'pvCardAprovadoExec', valueEl: 'pvAprovadoExecVal', sparkEl: 'pvSparkAprovadoExec', color: '#16a34a', type: 'value' },
-    total_geral: { el: 'pvCardTotalGeral', valueEl: 'pvTotalGeral', sparkEl: 'pvSparkTotalGeral', color: '#6366f1', type: 'value' },
+    scm_aprovado: { el: 'pvCardScmAprovado', valueEl: 'pvScmAprovado', countEl: 'pvScmAprovadoCount', sparkEl: 'pvSparkScmAprovado', color: '#06b6d4' },
+    aguardando_liberacao: { el: 'pvCardAguardandoLiberacao', valueEl: 'pvAguardandoLiberacaoVal', countEl: 'pvAguardandoLiberacaoCount', sparkEl: 'pvSparkAguardandoLiberacao', color: '#d97706' },
+    liberado_execucao: { el: 'pvCardLiberadoExecucao', valueEl: 'pvLiberadoExecucaoVal', countEl: 'pvLiberadoExecucaoCount', sparkEl: 'pvSparkLiberadoExecucao', color: '#16a34a' },
+    scm_enviado: { el: 'pvCardScmEnviado', valueEl: 'pvScmEnviadoVal', countEl: 'pvScmEnviadoCount', sparkEl: 'pvSparkScmEnviado', color: '#7c3aed' },
+    negados: { el: 'pvCardNegados', valueEl: 'pvNegadosVal', countEl: 'pvNegadosCount', sparkEl: 'pvSparkNegados', color: '#dc2626' },
+    total_geral: { el: 'pvCardTotalGeral', valueEl: 'pvTotalGeral', countEl: 'pvTotalGeralCount', sparkEl: 'pvSparkTotalGeral', color: '#6366f1' },
   };
 
   breakdown.forEach((b) => {
@@ -226,40 +226,18 @@ export function renderPvStatusCards(data) {
     const card = document.getElementById(cfg.el);
     if (!card) return;
 
-    if (b.type === 'count') {
-      document.getElementById(cfg.valueEl).textContent = b.count;
-    } else {
-      document.getElementById(cfg.valueEl).textContent = pvFormatCurrency(b.value);
+    const valueEl = document.getElementById(cfg.valueEl);
+    if (valueEl) {
+      valueEl.textContent = b.type === 'count' ? b.count : pvFormatCurrency(b.value);
     }
 
     card.classList.remove('hidden');
 
     renderMiniBar(cfg.sparkEl, b.type === 'count' ? b.count : b.value, totalValue, cfg.color);
 
-    if (b.key === 'cancelados') {
-      const el = document.getElementById('pvCanceladosCount');
-      if (el) el.textContent = b.count;
-    }
-    if (b.key === 'negados') {
-      const el = document.getElementById('pvNegadosCount');
-      if (el) el.textContent = b.count;
-    }
-
-    if (b.key === 'scm_aprovado') {
-      const el = document.getElementById('pvScmAprovadoCount');
-      if (el) el.textContent = b.count;
-    }
-    if (b.key === 'sem_aprovacao') {
-      const el = document.getElementById('pvSemAprovacaoCount');
-      if (el) el.textContent = b.count;
-    }
-    if (b.key === 'aprovado_exec_aquisicao') {
-      const el = document.getElementById('pvAprovadoExecCount');
-      if (el) el.textContent = b.count;
-    }
-    if (b.key === 'total_geral') {
-      const el = document.getElementById('pvTotalGeralCount');
-      if (el) el.textContent = b.count;
+    const countEl = document.getElementById(cfg.countEl);
+    if (countEl) {
+      countEl.textContent = b.count;
     }
   });
 }
@@ -772,12 +750,12 @@ export function buildPvDashboardPrintHtml(data, options = {}) {
     : '<p class="sub">Todos os períodos e locais</p>';
 
   const cardTheme = {
-    cancelados: { label: 'Cancelados', color: isDark ? '#94a3b8' : '#4b5563', sparkKey: 'sparkCancelados' },
-    negados: { label: 'Negados', color: isDark ? '#fca5a5' : '#dc2626', sparkKey: 'sparkNegados' },
     scm_aprovado: { label: 'Faturado', color: isDark ? '#38bdf8' : '#0891b2', sparkKey: 'sparkScmAprovado' },
-    sem_aprovacao: { label: 'Sem Aprovação', color: isDark ? '#fcd34d' : '#d97706', sparkKey: 'sparkSemAprovacao' },
-    aprovado_exec_aquisicao: { label: 'Aprovado Exec./Aq.', color: isDark ? '#6ee7b7' : '#16a34a', sparkKey: 'sparkAprovadoExec' },
-    total_geral: { label: 'Total Geral PVs', color: isDark ? '#f1f5f9' : '#1e293b', sparkKey: 'sparkTotalGeral' },
+    aguardando_liberacao: { label: 'Aguardando Liberação', color: isDark ? '#fcd34d' : '#d97706', sparkKey: 'sparkAguardandoLiberacao' },
+    liberado_execucao: { label: 'Liberado p/ Execução', color: isDark ? '#6ee7b7' : '#16a34a', sparkKey: 'sparkLiberadoExecucao' },
+    scm_enviado: { label: 'Em Análise SCM', color: isDark ? '#a78bfa' : '#7c3aed', sparkKey: 'sparkScmEnviado' },
+    negados: { label: 'Negados', color: isDark ? '#fca5a5' : '#dc2626', sparkKey: 'sparkNegados' },
+    total_geral: { label: 'Carteira Ativa (exceto canceladas)', color: isDark ? '#f1f5f9' : '#1e293b', sparkKey: 'sparkTotalGeral' },
   };
 
   const cardsHtml = breakdown.map((b) => {
@@ -945,11 +923,11 @@ export function exportPvDashboardPdf() {
   }
 
   const chartImages = {
-    sparkCancelados: captureCanvasDataUrl('pvSparkCancelados'),
-    sparkNegados: captureCanvasDataUrl('pvSparkNegados'),
     sparkScmAprovado: captureCanvasDataUrl('pvSparkScmAprovado'),
-    sparkSemAprovacao: captureCanvasDataUrl('pvSparkSemAprovacao'),
-    sparkAprovadoExec: captureCanvasDataUrl('pvSparkAprovadoExec'),
+    sparkAguardandoLiberacao: captureCanvasDataUrl('pvSparkAguardandoLiberacao'),
+    sparkLiberadoExecucao: captureCanvasDataUrl('pvSparkLiberadoExecucao'),
+    sparkScmEnviado: captureCanvasDataUrl('pvSparkScmEnviado'),
+    sparkNegados: captureCanvasDataUrl('pvSparkNegados'),
     sparkTotalGeral: captureCanvasDataUrl('pvSparkTotalGeral'),
     financial: captureCanvasDataUrl('pvFinancialChart'),
     pareto: captureCanvasDataUrl('pvParetoChart'),

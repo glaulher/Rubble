@@ -888,6 +888,14 @@ button:disabled { cursor: not-allowed; }
   background-color: #1e2536 !important;
 }
 
+.dark .text-violet-600 {
+  color: #a78bfa !important;
+}
+
+.dark .text-cyan-600 {
+  color: #22d3ee !important;
+}
+
 .dark .pv-badge-lpu {
   background-color: rgba(14, 165, 233, 0.15) !important;
   color: #38bdf8 !important;
