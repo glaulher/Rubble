@@ -103,7 +103,7 @@ describe('PV Dashboard - Emissão vs Cobrança por Mês (SCM Aprovado)', () => {
       createLinearGradient: () => ({ addColorStop: () => {} }),
       fillRect: (...args) => fillRectCalls.push(args),
     };
-    plugin.afterDraw({
+    plugin.afterDatasetsDraw({
       ctx: pluginCtx,
       legend: {
         options: { labels: { boxWidth: 20, boxHeight: 12 } },
@@ -232,7 +232,8 @@ describe('PV Dashboard - Emissão vs Cobrança por Mês (SCM Aprovado)', () => {
     const drawnTexts = [];
     const plugin = capturedConfig.plugins.find((p) => p.id === 'barLabels');
     expect(plugin).toBeDefined();
-    plugin.afterDraw({
+    expect(plugin.afterDraw).toBeUndefined();
+    plugin.afterDatasetsDraw({
       getDatasetMeta: () => ({ data: [{ x: 200, y: 20 }] }),
       ctx: {
         save: () => {},
@@ -278,7 +279,7 @@ describe('PV Dashboard - Emissão vs Cobrança por Mês (SCM Aprovado)', () => {
 
   it('uses an opaque tooltip background across PV dashboard charts', () => {
     const style = pvTooltipStyle();
-    expect(style.backgroundColor).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(style.backgroundColor).toBe('#0f172a');
     expect(style.borderWidth).toBe(1);
 
     const configs = [];

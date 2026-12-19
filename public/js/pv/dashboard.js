@@ -69,12 +69,11 @@ if (typeof window !== 'undefined' && !window.__pvDashboardThemeListener) {
 }
 
 export function pvTooltipStyle() {
-  const dark = isDarkMode();
   return {
-    backgroundColor: dark ? '#0f172a' : '#1e293b',
+    backgroundColor: '#0f172a',
     titleColor: '#f8fafc',
     bodyColor: '#e2e8f0',
-    borderColor: dark ? '#334155' : '#475569',
+    borderColor: '#334155',
     borderWidth: 1,
     padding: 10,
     cornerRadius: 8,
@@ -325,7 +324,7 @@ export function renderPvFinancialChart(data) {
 
   const legendGradientPlugin = {
     id: 'pvFinancialLegendGradient',
-    afterDraw(chart) {
+    afterDatasetsDraw(chart) {
       const legend = chart?.legend;
       const hitBoxes = legend?.legendHitBoxes;
       if (!legend || !hitBoxes || hitBoxes.length < 2) return;
@@ -609,7 +608,7 @@ export function renderPvHorizontalChart(ctxId, data, getLabel, getValue, xTitle,
     },
     plugins: hasLabels ? [{
       id: 'barLabels',
-      afterDraw(chart) {
+      afterDatasetsDraw(chart) {
         const meta = chart.getDatasetMeta(0);
         const ctx = chart.ctx;
         ctx.save();
