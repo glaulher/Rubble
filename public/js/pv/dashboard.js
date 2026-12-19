@@ -441,7 +441,8 @@ export function renderPvHorizontalChart(ctxId, data, getLabel, getValue, xTitle,
   const ctx = document.getElementById(ctxId);
   if (!ctx || !data || data.length === 0) return;
 
-  const labels = data.map((d) => pvToTitleCase(pvTruncate(getLabel(d), 25)));
+  const fullLabels = data.map((d) => String(getLabel(d) || ''));
+  const labels = fullLabels.map((label) => pvToTitleCase(pvTruncate(label, 25)));
   const values = data.map(getValue);
   const quantities = getQuantity ? data.map(getQuantity) : null;
   const hasLabels = quantities && quantities.some((q) => q > 0);
@@ -469,6 +470,10 @@ export function renderPvHorizontalChart(ctxId, data, getLabel, getValue, xTitle,
         legend: { display: false },
         tooltip: {
           callbacks: {
+            title: (items) => {
+              const idx = items?.[0]?.dataIndex;
+              return idx !== undefined ? (fullLabels[idx] || '') : '';
+            },
             label: (ctx) => 'R$ ' + pvFormatCurrency(ctx.parsed.x),
           },
         },

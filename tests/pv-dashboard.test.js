@@ -165,4 +165,29 @@ describe('PV Dashboard - Emissão vs Cobrança por Mês (SCM Aprovado)', () => {
     expect(capturedConfig.data.labels).toEqual(['Item Maior', 'Item Medio', 'Item Menor']);
     expect(capturedConfig.data.datasets[0].data).toEqual([5000, 2000, 500]);
   });
+
+  it('shows full untruncated item name in tooltip title while keeping y-axis label truncated', () => {
+    let capturedConfig = null;
+    globalThis.Chart = class {
+      constructor(_ctx, config) {
+        capturedConfig = config;
+      }
+      destroy() {}
+    };
+
+    const fullName = 'SERVICO NO MOTOR C/DESMONTAGEM COMPLETA PARA AVALIACAO ELETROMECANICA';
+    renderPvHorizontalChart(
+      'pvServicesChart',
+      [{ descricao_lpu: fullName, descricao: '', quantidade: '5', valorTotal: '32760.00' }],
+      (d) => (d.descricao_lpu && d.descricao_lpu.trim()) || d.descricao,
+      (d) => parseFloat(d.valorTotal),
+      'Valor Total (R$)',
+      (d) => d.quantidade
+    );
+
+    expect(capturedConfig).not.toBeNull();
+    expect(capturedConfig.data.labels[0].length).toBeLessThanOrEqual(28);
+    expect(capturedConfig.data.labels[0].endsWith('...')).toBe(true);
+    expect(capturedConfig.options.plugins.tooltip.callbacks.title([{ dataIndex: 0 }])).toBe(fullName);
+  });
 });
