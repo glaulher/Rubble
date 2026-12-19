@@ -5,6 +5,7 @@ import {
   renderPvFinancialChart,
   renderPvStatusCards,
   renderPvHorizontalChart,
+  pvFormatQuantity,
   destroyPvCharts,
   createEmitidoGradient,
   createCobradoGradient,
@@ -191,5 +192,81 @@ describe('PV Dashboard - Emissão vs Cobrança por Mês (SCM Aprovado)', () => {
     expect(capturedConfig.data.labels[0].length).toBeLessThanOrEqual(28);
     expect(capturedConfig.data.labels[0].endsWith('...')).toBe(true);
     expect(capturedConfig.options.plugins.tooltip.callbacks.title([{ dataIndex: 0 }])).toBe(fullName);
+  });
+
+  it('draws currency value on service bars and shows quantity in service tooltip', () => {
+    let capturedConfig = null;
+    globalThis.Chart = class {
+      constructor(_ctx, config) {
+        capturedConfig = config;
+      }
+      destroy() {}
+    };
+
+    renderPvHorizontalChart(
+      'pvServicesChart',
+      [{ descricao_lpu: 'Reparo do motor', descricao: '', quantidade: '7.00', valorTotal: '45864.00' }],
+      (d) => (d.descricao_lpu && d.descricao_lpu.trim()) || d.descricao,
+      (d) => parseFloat(d.valorTotal),
+      'Valor Total (R$)',
+      (d) => d.quantidade,
+      {
+        valueType: 'currency',
+        barLabelType: 'value',
+        getSecondaryTooltip: (d) => 'Quantidade: ' + pvFormatQuantity(d.quantidade),
+      }
+    );
+
+    expect(pvFormatQuantity('7.00')).toBe('7');
+    expect(pvFormatQuantity('212.84')).toBe('212,84');
+    expect(capturedConfig).not.toBeNull();
+    expect(capturedConfig.options.plugins.tooltip.callbacks.label({ parsed: { x: 45864 } })).toBe('R$ 45.864,00');
+    expect(capturedConfig.options.plugins.tooltip.callbacks.afterLabel({ dataIndex: 0 })).toBe('Quantidade: 7');
+
+    const drawnTexts = [];
+    const plugin = capturedConfig.plugins.find((p) => p.id === 'barLabels');
+    expect(plugin).toBeDefined();
+    plugin.afterDraw({
+      getDatasetMeta: () => ({ data: [{ x: 200, y: 20 }] }),
+      ctx: {
+        save: () => {},
+        restore: () => {},
+        fillText: (text) => drawnTexts.push(text),
+      },
+    });
+    expect(drawnTexts).toEqual(['R$ 45.864,00']);
+  });
+
+  it('renders top materials ordered and sized by quantity with value in secondary tooltip', () => {
+    let capturedConfig = null;
+    globalThis.Chart = class {
+      constructor(_ctx, config) {
+        capturedConfig = config;
+      }
+      destroy() {}
+    };
+
+    renderPvHorizontalChart(
+      'pvMaterialsChart',
+      [
+        { descricao_lpu: 'Parafuso sextavado', descricao: '', quantidade: '140.00', valorTotal: '50.40' },
+        { descricao_lpu: 'FILTRO F5', descricao: '', quantidade: '33.00', valorTotal: '5466.12' },
+      ],
+      (d) => (d.descricao_lpu && d.descricao_lpu.trim()) || d.descricao,
+      (d) => parseFloat(d.quantidade),
+      'Quantidade',
+      (d) => d.quantidade,
+      {
+        valueType: 'quantity',
+        barLabelType: 'quantity',
+        getSecondaryTooltip: (d) => 'Valor Total: R$ ' + parseFloat(d.valorTotal).toFixed(2),
+      }
+    );
+
+    expect(capturedConfig).not.toBeNull();
+    expect(capturedConfig.data.datasets[0].data).toEqual([140, 33]);
+    expect(capturedConfig.options.scales.x.ticks.callback(140)).toBe('140');
+    expect(capturedConfig.options.plugins.tooltip.callbacks.label({ parsed: { x: 140 } })).toBe('Quantidade: 140');
+    expect(capturedConfig.options.plugins.tooltip.callbacks.afterLabel({ dataIndex: 0 })).toBe('Valor Total: R$ 50.40');
   });
 });

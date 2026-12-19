@@ -49,6 +49,14 @@ export function pvFormatCurrency(value) {
   return parts[0] + ',' + parts[1];
 }
 
+export function pvFormatQuantity(value) {
+  const num = parseFloat(value || 0);
+  if (!Number.isFinite(num)) return '0';
+  return Number.isInteger(num)
+    ? String(num)
+    : num.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
 export function pvToTitleCase(str) {
   if (!str) return '';
   const abbreviations = ['TR', 'BTU', 'HP', 'R-134A', 'R-22', 'R-410A', 'R-32', 'AC', 'DC', 'HZ', 'KW', 'KVA', 'KV', 'V', 'A'];
@@ -90,8 +98,32 @@ export async function initPvDashboard() {
     renderPvStatusCards(json);
     renderPvFinancialChart(json.financialByMonth);
     renderPvParetoChart(json.topLocations);
-    renderPvHorizontalChart('pvMaterialsChart', json.topMaterials, (d) => (d.descricao_lpu && String(d.descricao_lpu).trim()) || d.descricao, (d) => parseFloat(d.valorTotal), 'Valor Total (R$)', (d) => d.quantidade);
-    renderPvHorizontalChart('pvServicesChart', json.topServices, (d) => (d.descricao_lpu && String(d.descricao_lpu).trim()) || d.descricao, (d) => parseFloat(d.valorTotal), 'Valor Total (R$)', (d) => d.quantidade);
+    renderPvHorizontalChart(
+      'pvMaterialsChart',
+      json.topMaterials,
+      (d) => (d.descricao_lpu && String(d.descricao_lpu).trim()) || d.descricao,
+      (d) => parseFloat(d.quantidade),
+      'Quantidade',
+      (d) => d.quantidade,
+      {
+        valueType: 'quantity',
+        barLabelType: 'quantity',
+        getSecondaryTooltip: (d) => 'Valor Total: R$ ' + pvFormatCurrency(d.valorTotal),
+      }
+    );
+    renderPvHorizontalChart(
+      'pvServicesChart',
+      json.topServices,
+      (d) => (d.descricao_lpu && String(d.descricao_lpu).trim()) || d.descricao,
+      (d) => parseFloat(d.valorTotal),
+      'Valor Total (R$)',
+      (d) => d.quantidade,
+      {
+        valueType: 'currency',
+        barLabelType: 'value',
+        getSecondaryTooltip: (d) => 'Quantidade: ' + pvFormatQuantity(d.quantidade),
+      }
+    );
     renderPvHorizontalChart('pvEquipmentChart', json.topEquipment, (d) => d.equipamento + ' - ' + d.local, (d) => parseFloat(d.totalValue), 'Valor Total (R$)');
 
     const locationList = document.getElementById('locationList');
@@ -437,15 +469,24 @@ export function pvTruncate(str, max) {
   return str.length > max ? str.substring(0, max) + '...' : str;
 }
 
-export function renderPvHorizontalChart(ctxId, data, getLabel, getValue, xTitle, getQuantity) {
+export function renderPvHorizontalChart(ctxId, data, getLabel, getValue, xTitle, getQuantity, chartOptions = {}) {
   const ctx = document.getElementById(ctxId);
   if (!ctx || !data || data.length === 0) return;
+
+  const valueType = chartOptions.valueType || 'currency';
+  const barLabelType = chartOptions.barLabelType || (getQuantity ? 'quantity' : 'none');
+  const getSecondaryTooltip = chartOptions.getSecondaryTooltip || null;
 
   const fullLabels = data.map((d) => String(getLabel(d) || ''));
   const labels = fullLabels.map((label) => pvToTitleCase(pvTruncate(label, 25)));
   const values = data.map(getValue);
   const quantities = getQuantity ? data.map(getQuantity) : null;
-  const hasLabels = quantities && quantities.some((q) => q > 0);
+  const hasLabels = barLabelType === 'value'
+    ? values.some((v) => v > 0)
+    : (barLabelType === 'quantity' && Boolean(quantities && quantities.some((q) => q > 0)));
+  const formatPrimary = (v) => valueType === 'quantity'
+    ? pvFormatQuantity(v)
+    : 'R$ ' + pvFormatCurrency(v);
 
   const chart = new Chart(ctx, {
     type: 'bar',
@@ -466,6 +507,11 @@ export function renderPvHorizontalChart(ctxId, data, getLabel, getValue, xTitle,
       indexAxis: 'y',
       responsive: true,
       maintainAspectRatio: false,
+      layout: {
+        padding: {
+          right: barLabelType === 'value' ? 95 : (hasLabels ? 45 : 0),
+        },
+      },
       plugins: {
         legend: { display: false },
         tooltip: {
@@ -474,7 +520,15 @@ export function renderPvHorizontalChart(ctxId, data, getLabel, getValue, xTitle,
               const idx = items?.[0]?.dataIndex;
               return idx !== undefined ? (fullLabels[idx] || '') : '';
             },
-            label: (ctx) => 'R$ ' + pvFormatCurrency(ctx.parsed.x),
+            label: (ctx) => valueType === 'quantity'
+              ? 'Quantidade: ' + pvFormatQuantity(ctx.parsed.x)
+              : 'R$ ' + pvFormatCurrency(ctx.parsed.x),
+            ...(getSecondaryTooltip ? {
+              afterLabel: (ctx) => {
+                const row = data[ctx.dataIndex];
+                return row ? getSecondaryTooltip(row) : '';
+              },
+            } : {}),
           },
         },
       },
@@ -484,7 +538,7 @@ export function renderPvHorizontalChart(ctxId, data, getLabel, getValue, xTitle,
           title: { display: true, text: xTitle, color: pvChartColors().title },
           grid: { color: pvChartColors().grid },
           ticks: {
-            callback: (v) => 'R$ ' + pvFormatCurrency(v),
+            callback: (v) => formatPrimary(v),
             color: pvChartColors().tick,
           },
         },
@@ -504,12 +558,14 @@ export function renderPvHorizontalChart(ctxId, data, getLabel, getValue, xTitle,
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         meta.data.forEach((bar, i) => {
-          const q = quantities[i];
-          if (q <= 0) return;
+          const text = barLabelType === 'value'
+            ? (values[i] > 0 ? 'R$ ' + pvFormatCurrency(values[i]) : '')
+            : (quantities && quantities[i] > 0 ? pvFormatQuantity(quantities[i]) : '');
+          if (!text) return;
           ctx.fillStyle = pvChartColors().label;
           const x = bar.x + 12;
           const y = bar.y;
-          ctx.fillText(parseInt(q), x, y);
+          ctx.fillText(text, x, y);
         });
         ctx.restore();
       },
