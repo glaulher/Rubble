@@ -75,11 +75,11 @@ class PvDashboardService
         $topLocations = self::aggregateTopLocations($locationItems, $siteAliases, 10, $location);
         $topMaterials = $this->repository->topMaterials(
             $periodStart, $periodEnd, $location,
-            self::MATERIAL_LPU_ORIGINS
+            self::MATERIAL_LPU_ORIGINS, self::APPROVED_STATUS
         );
         $topServices = $this->repository->topServices(
             $periodStart, $periodEnd, $location,
-            self::SERVICE_LPU_ORIGINS
+            self::SERVICE_LPU_ORIGINS, self::APPROVED_STATUS
         );
         $equipmentItems = self::filterApprovedItems($equipmentItems, $scmItemsByCode);
         $topEquipment = self::aggregateTopEquipment($equipmentItems, $siteAliases, 10, $location);
@@ -97,7 +97,7 @@ class PvDashboardService
             ];
         }
 
-        self::reconcileMixedScmStats($mixedScmItems, $scmItemsByCode, $statusMap, $financialByMonth);
+        self::reconcileMixedScmStats($mixedScmItems, $scmItemsByCode, $statusMap, $financialByMonth, $topMaterials, $topServices);
 
         $breakdown = [];
 
@@ -446,8 +446,14 @@ class PvDashboardService
      * @param array<string, array{count: int, value: float}> $statusMap
      * @param array<int, array<string, mixed>> $financialByMonth
      */
-    private static function reconcileMixedScmStats(array $mixedScmItems, array $scmItemsByCode, array &$statusMap, array &$financialByMonth): void
-    {
+    private static function reconcileMixedScmStats(
+        array $mixedScmItems,
+        array $scmItemsByCode,
+        array &$statusMap,
+        array &$financialByMonth,
+        array &$topMaterials = [],
+        array &$topServices = []
+    ): void {
         if (empty($mixedScmItems) || empty($scmItemsByCode)) {
             return;
         }
@@ -455,6 +461,8 @@ class PvDashboardService
         $approvedLower = mb_strtolower(self::APPROVED_STATUS, 'UTF-8');
         $oldPvStatuses = [];
         $newPvStatuses = [];
+        $materialOrigLower = array_map('strtolower', self::MATERIAL_LPU_ORIGINS);
+        $serviceOrigLower = array_map('strtolower', self::SERVICE_LPU_ORIGINS);
 
         foreach ($mixedScmItems as $item) {
             $pvId = (int) ($item['pv_id'] ?? 0);
@@ -491,6 +499,19 @@ class PvDashboardService
 
             if ($oldStatus === $approvedLower && $newStatus !== $approvedLower) {
                 self::deductFromFinancialByMonth($financialByMonth, $item, $val);
+                $qty = (float) ($item['quantidade'] ?? 0);
+                $origin = strtolower(trim((string) ($item['lpu_origem'] ?? '')));
+                $label = trim((string) ($item['descricao_lpu'] ?? ''));
+                if ($label === '') {
+                    $label = trim((string) ($item['descricao'] ?? ''));
+                }
+                if ($label !== '') {
+                    if (in_array($origin, $materialOrigLower, true)) {
+                        self::deductFromTopItems($topMaterials, $label, $qty, $val, 'quantidade');
+                    } elseif (in_array($origin, $serviceOrigLower, true)) {
+                        self::deductFromTopItems($topServices, $label, $qty, $val, 'valorTotal');
+                    }
+                }
             }
         }
 
@@ -510,6 +531,41 @@ class PvDashboardService
                 }
             }
         }
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $items
+     */
+    private static function deductFromTopItems(array &$items, string $label, float $qty, float $val, string $primaryKey): void
+    {
+        if (empty($items)) {
+            return;
+        }
+        $target = mb_strtolower($label, 'UTF-8');
+        $updated = [];
+        foreach ($items as $entry) {
+            $entryLabel = trim((string) ($entry['descricao_lpu'] ?? ''));
+            if ($entryLabel === '') {
+                $entryLabel = trim((string) ($entry['descricao'] ?? ''));
+            }
+            if (mb_strtolower($entryLabel, 'UTF-8') === $target) {
+                $newQty = max(0.0, (float) ($entry['quantidade'] ?? 0) - $qty);
+                $newVal = max(0.0, (float) ($entry['valorTotal'] ?? 0) - $val);
+                if ($newQty <= 0.0 && $newVal <= 0.0) {
+                    continue;
+                }
+                $entry['quantidade'] = round($newQty, 2);
+                $entry['valorTotal'] = round($newVal, 2);
+            }
+            $updated[] = $entry;
+        }
+
+        $secondaryKey = $primaryKey === 'quantidade' ? 'valorTotal' : 'quantidade';
+        usort($updated, static function (array $a, array $b) use ($primaryKey, $secondaryKey): int {
+            $cmp = (float) ($b[$primaryKey] ?? 0) <=> (float) ($a[$primaryKey] ?? 0);
+            return $cmp !== 0 ? $cmp : ((float) ($b[$secondaryKey] ?? 0) <=> (float) ($a[$secondaryKey] ?? 0));
+        });
+        $items = $updated;
     }
 
     /**

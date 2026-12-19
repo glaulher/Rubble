@@ -116,7 +116,10 @@ class PvDashboardBreakdownAndExtractTest extends TestCase
         $repo->method('listEquipmentItems')->willReturn([]);
         $repo->method('listEquipmentSiteAliases')->willReturn([]);
         $repo->method('topMaterials')->willReturn([]);
-        $repo->method('topServices')->willReturn([]);
+        $repo->method('topServices')->willReturn([
+            ['descricao_lpu' => 'M-203_CONECTOR', 'descricao' => '', 'quantidade' => '36', 'valorTotal' => '383.76'],
+            ['descricao_lpu' => 'M-710_RELE DE TEMPO', 'descricao' => '', 'quantidade' => '2', 'valorTotal' => '521.06'],
+        ]);
         $repo->method('pvByMonth')->willReturn([]);
         $repo->method('listLocations')->willReturn([]);
         $repo->method('totalPvCount')->willReturn(17);
@@ -203,6 +206,7 @@ class PvDashboardBreakdownAndExtractTest extends TestCase
                 'descricao_lpu' => 'M-203_CONECTOR',
                 'descricao' => null,
                 'fatura' => 'lpu',
+                'quantidade' => '26',
                 'valor_total' => '277.16',
                 'scm' => '534856',
                 'status' => 'SCM aprovado',
@@ -246,7 +250,10 @@ class PvDashboardBreakdownAndExtractTest extends TestCase
         ]);
         $repo->method('listEquipmentSiteAliases')->willReturn([]);
         $repo->method('topMaterials')->willReturn([]);
-        $repo->method('topServices')->willReturn([]);
+        $repo->method('topServices')->willReturn([
+            ['descricao_lpu' => 'M-203_CONECTOR', 'descricao' => '', 'quantidade' => '36', 'valorTotal' => '383.76'],
+            ['descricao_lpu' => 'M-710_RELE DE TEMPO', 'descricao' => '', 'quantidade' => '2', 'valorTotal' => '521.06'],
+        ]);
         $repo->method('pvByMonth')->willReturn([]);
         $repo->method('listLocations')->willReturn([]);
         $repo->method('totalPvCount')->willReturn(1);
@@ -270,6 +277,10 @@ class PvDashboardBreakdownAndExtractTest extends TestCase
         $this->assertEqualsWithDelta(521.06, (float) $result['financialByMonth'][1]['cobrado'], 0.01);
         $this->assertEqualsWithDelta(521.06, $result['topLocations'][0]['totalValue'], 0.01);
         $this->assertEqualsWithDelta(521.06, $result['topEquipment'][0]['totalValue'], 0.01);
+        $this->assertSame('M-710_RELE DE TEMPO', $result['topServices'][0]['descricao_lpu']);
+        $this->assertSame('M-203_CONECTOR', $result['topServices'][1]['descricao_lpu']);
+        $this->assertEqualsWithDelta(106.60, (float) $result['topServices'][1]['valorTotal'], 0.01);
+        $this->assertEqualsWithDelta(10.0, (float) $result['topServices'][1]['quantidade'], 0.01);
     }
 
     public function testGetStatsDecrementsApprovedPvCountWhenAllItemsOfPvResolveToNegado(): void
@@ -290,6 +301,7 @@ class PvDashboardBreakdownAndExtractTest extends TestCase
                 'descricao_lpu' => 'M-203_CONECTOR',
                 'descricao' => null,
                 'fatura' => 'lpu',
+                'quantidade' => '26',
                 'valor_total' => '277.16',
                 'scm' => '534856',
                 'status' => 'SCM aprovado',
@@ -304,7 +316,10 @@ class PvDashboardBreakdownAndExtractTest extends TestCase
         $repo->method('listEquipmentItems')->willReturn([]);
         $repo->method('listEquipmentSiteAliases')->willReturn([]);
         $repo->method('topMaterials')->willReturn([]);
-        $repo->method('topServices')->willReturn([]);
+        $repo->method('topServices')->willReturn([
+            ['descricao_lpu' => 'M-203_CONECTOR', 'descricao' => '', 'quantidade' => '36', 'valorTotal' => '383.76'],
+            ['descricao_lpu' => 'M-710_RELE DE TEMPO', 'descricao' => '', 'quantidade' => '2', 'valorTotal' => '521.06'],
+        ]);
         $repo->method('pvByMonth')->willReturn([]);
         $repo->method('listLocations')->willReturn([]);
         $repo->method('totalPvCount')->willReturn(1);

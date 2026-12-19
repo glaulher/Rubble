@@ -73,41 +73,47 @@ class PvDashboardTopItemsTest extends TestCase
         $pv2 = $this->insertTestPv('999802', 'Fornecimento', '2099-01-15');
 
         // Same descricao_lpu across different Fornecimento/especificacao descriptions must aggregate together
-        $this->insertTestPvItem($pv1, 'lpu_material_clima', 'FILTRO TESTE G4', '460x460 - RJOEN - Self 01', 10, 1000.00);
-        $this->insertTestPvItem($pv2, 'lpu_material_clima', 'FILTRO TESTE G4', '460x460 - MESQDTC - Self 02', 20, 2000.00);
+        $this->insertTestPvItem($pv1, 'lpu_material_clima', 'FILTRO TESTE G4', '460x460 - RJOEN - Self 01', 10, 1000.00, 'SCM aprovado');
+        $this->insertTestPvItem($pv2, 'lpu_material_clima', 'FILTRO TESTE G4', '460x460 - MESQDTC - Self 02', 20, 2000.00, 'SCM aprovado');
+
+        // High quantity, low value item must rank ahead of lower quantity, higher value item
+        $this->insertTestPvItem($pv1, 'lpu_material_clima', 'PARAFUSO TESTE', 'Parafuso', 100, 50.00, 'SCM aprovado');
 
         // Empty descricao_lpu must fallback to descricao
-        $this->insertTestPvItem($pv1, 'lpu_material_chiller', '   ', 'VALVULA AVULSA TESTE', 5, 1500.00);
+        $this->insertTestPvItem($pv1, 'lpu_material_chiller', '   ', 'VALVULA AVULSA TESTE', 5, 5000.00, 'SCM aprovado');
 
-        // Different descricao_lpu with smaller total
-        $this->insertTestPvItem($pv1, 'lpu_material_clima', 'CORREIA TESTE', 'Correia A', 2, 400.00);
+        // Non-SCM aprovado items must be excluded
+        $this->insertTestPvItem($pv1, 'lpu_material_clima', 'ITEM PENDENTE TESTE', 'Desc', 999, 99999.00, 'Aguardando envio');
+        $this->insertTestPvItem($pv1, 'lpu_material_clima', 'ITEM NEGADO TESTE', 'Desc', 888, 88888.00, 'SCM negado');
 
         // Both empty must be ignored
-        $this->insertTestPvItem($pv1, 'lpu_material_clima', '', '   ', 99, 99999.00);
+        $this->insertTestPvItem($pv1, 'lpu_material_clima', '', '   ', 99, 99999.00, 'SCM aprovado');
 
         $rows = $this->repo->topMaterials('2099-01-01', '2099-01-31');
 
         $this->assertCount(3, $rows);
-        $this->assertSame('FILTRO TESTE G4', $rows[0]['descricao_lpu']);
-        $this->assertEquals(30.0, (float) $rows[0]['quantidade']);
-        $this->assertEquals(3000.0, (float) $rows[0]['valorTotal']);
+        $this->assertSame('PARAFUSO TESTE', $rows[0]['descricao_lpu']);
+        $this->assertEquals(100.0, (float) $rows[0]['quantidade']);
+        $this->assertEquals(50.0, (float) $rows[0]['valorTotal']);
 
-        $this->assertSame('VALVULA AVULSA TESTE', $rows[1]['descricao_lpu']);
-        $this->assertEquals(5.0, (float) $rows[1]['quantidade']);
-        $this->assertEquals(1500.0, (float) $rows[1]['valorTotal']);
+        $this->assertSame('FILTRO TESTE G4', $rows[1]['descricao_lpu']);
+        $this->assertEquals(30.0, (float) $rows[1]['quantidade']);
+        $this->assertEquals(3000.0, (float) $rows[1]['valorTotal']);
 
-        $this->assertSame('CORREIA TESTE', $rows[2]['descricao_lpu']);
-        $this->assertEquals(2.0, (float) $rows[2]['quantidade']);
-        $this->assertEquals(400.0, (float) $rows[2]['valorTotal']);
+        $this->assertSame('VALVULA AVULSA TESTE', $rows[2]['descricao_lpu']);
+        $this->assertEquals(5.0, (float) $rows[2]['quantidade']);
+        $this->assertEquals(5000.0, (float) $rows[2]['valorTotal']);
     }
 
     public function testTopServicesAggregatesByDescricaoLpuEvenWithLocationFilter(): void
     {
         $pv1 = $this->insertTestPv('999803', 'TESTLOC_SRV', '2099-02-10');
 
-        $this->insertTestPvItem($pv1, 'lpu_servico_clima', 'REPARO MOTOR TESTE', 'Self 01 - setor norte', 2, 4000.00);
-        $this->insertTestPvItem($pv1, 'lpu_civil', 'REPARO MOTOR TESTE', 'Self 02 - setor sul', 3, 6000.00);
-        $this->insertTestPvItem($pv1, 'lpu_servico_chiller', '', 'LIMPEZA QUIMICA AVULSA', 1, 2500.00);
+        $this->insertTestPvItem($pv1, 'lpu_servico_clima', 'REPARO MOTOR TESTE', 'Self 01 - setor norte', 2, 4000.00, 'SCM aprovado');
+        $this->insertTestPvItem($pv1, 'lpu_civil', 'REPARO MOTOR TESTE', 'Self 02 - setor sul', 3, 6000.00, 'SCM aprovado');
+        $this->insertTestPvItem($pv1, 'lpu_servico_chiller', '', 'LIMPEZA QUIMICA AVULSA', 1, 2500.00, 'SCM aprovado');
+        $this->insertTestPvItem($pv1, 'lpu_servico_clima', 'SERVICO CANCELADO', 'Desc', 10, 50000.00, 'Cancelado');
+        $this->insertTestPvItem($pv1, 'lpu_civil', 'GAS NAO APROVADO', 'Desc', 50, 40000.00, 'Aguardando envio');
 
         $rows = $this->repo->topServices('2099-02-01', '2099-02-28', 'TESTLOC_SRV');
 

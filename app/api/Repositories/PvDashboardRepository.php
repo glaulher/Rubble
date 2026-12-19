@@ -166,7 +166,7 @@ class PvDashboardRepository extends BaseRepository
         [$filter, $params, $types] = $this->buildFilterParams($periodStart, $periodEnd, $location);
 
         $sql = "
-            SELECT pv.id as pv_id, pv.data, pv.ciclo, pi.lpu_origem, pi.numero_item, pi.descricao_lpu, pi.descricao, pi.fatura, pi.valor_total, pi.scm, pi.status
+            SELECT pv.id as pv_id, pv.data, pv.ciclo, pi.lpu_origem, pi.numero_item, pi.descricao_lpu, pi.descricao, pi.fatura, pi.quantidade, pi.valor_total, pi.scm, pi.status
             FROM pv
             JOIN pv_item pi ON pi.pv_id = pv.id
             WHERE EXISTS (
@@ -262,17 +262,17 @@ class PvDashboardRepository extends BaseRepository
         return $result->fetch_all(MYSQLI_ASSOC);
     }
 
-    public function topMaterials(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null, array $lpuOrigins = ['lpu_material_clima', 'lpu_material_chiller']): array
+    public function topMaterials(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null, array $lpuOrigins = ['lpu_material_clima', 'lpu_material_chiller'], string $approvedStatus = 'SCM aprovado'): array
     {
-        return $this->topItemsByLpuOrigins($periodStart, $periodEnd, $location, $lpuOrigins);
+        return $this->topItemsByLpuOrigins($periodStart, $periodEnd, $location, $lpuOrigins, $approvedStatus, 'quantidade');
     }
 
-    public function topServices(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null, array $lpuOrigins = ['lpu_servico_clima', 'lpu_servico_chiller', 'lpu_civil']): array
+    public function topServices(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null, array $lpuOrigins = ['lpu_servico_clima', 'lpu_servico_chiller', 'lpu_civil'], string $approvedStatus = 'SCM aprovado'): array
     {
-        return $this->topItemsByLpuOrigins($periodStart, $periodEnd, $location, $lpuOrigins);
+        return $this->topItemsByLpuOrigins($periodStart, $periodEnd, $location, $lpuOrigins, $approvedStatus, 'valorTotal');
     }
 
-    private function topItemsByLpuOrigins(?string $periodStart, ?string $periodEnd, ?string $location, array $lpuOrigins): array
+    private function topItemsByLpuOrigins(?string $periodStart, ?string $periodEnd, ?string $location, array $lpuOrigins, string $approvedStatus, string $orderBy): array
     {
         if (empty($lpuOrigins)) {
             return [];
@@ -282,6 +282,9 @@ class PvDashboardRepository extends BaseRepository
 
         $placeholders = implode(',', array_fill(0, count($lpuOrigins), '?'));
         $labelExpr = "COALESCE(NULLIF(TRIM(pi.descricao_lpu), ''), NULLIF(TRIM(pi.descricao), ''))";
+        $orderClause = $orderBy === 'quantidade'
+            ? 'quantidade DESC, valorTotal DESC'
+            : 'valorTotal DESC, quantidade DESC';
         $sql = "
             SELECT {$labelExpr} as descricao_lpu, '' as descricao,
                    COALESCE(SUM(pi.quantidade), 0) as quantidade,
@@ -289,15 +292,16 @@ class PvDashboardRepository extends BaseRepository
             FROM pv_item pi
             JOIN pv ON pv.id = pi.pv_id
             WHERE pi.lpu_origem IN ({$placeholders})
+              AND pi.status = ?
               AND {$labelExpr} IS NOT NULL
               {$filter}
             GROUP BY {$labelExpr}
-            ORDER BY valorTotal DESC, quantidade DESC
+            ORDER BY {$orderClause}
             LIMIT 10
         ";
 
-        $allParams = array_merge(array_values($lpuOrigins), $params);
-        $allTypes = str_repeat('s', count($lpuOrigins)) . $types;
+        $allParams = array_merge(array_values($lpuOrigins), [$approvedStatus], $params);
+        $allTypes = str_repeat('s', count($lpuOrigins)) . 's' . $types;
 
         $result = $this->executePreparedQuery($sql, $allParams, $allTypes);
         return $result->fetch_all(MYSQLI_ASSOC);

@@ -41,12 +41,12 @@ class PvDashboardServiceTest extends TestCase
 
         $repo->expects($this->once())
             ->method('topMaterials')
-            ->with(null, null, null, PvDashboardService::MATERIAL_LPU_ORIGINS)
+            ->with(null, null, null, PvDashboardService::MATERIAL_LPU_ORIGINS, PvDashboardService::APPROVED_STATUS)
             ->willReturn([]);
 
         $repo->expects($this->once())
             ->method('topServices')
-            ->with(null, null, null, PvDashboardService::SERVICE_LPU_ORIGINS)
+            ->with(null, null, null, PvDashboardService::SERVICE_LPU_ORIGINS, PvDashboardService::APPROVED_STATUS)
             ->willReturn([]);
 
         $service = new PvDashboardService($repo);
