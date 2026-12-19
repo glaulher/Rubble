@@ -17,8 +17,16 @@ class PvDashboardServiceTest extends TestCase
         $repo->method('statusCounts')->willReturn([]);
         $repo->method('pvByMonth')->willReturn([]);
         $repo->method('listLocations')->willReturn([]);
-        $repo->method('totalPvCount')->willReturn(0);
-        $repo->method('totalPvValue')->willReturn(0.0);
+
+        $repo->expects($this->once())
+            ->method('totalPvCount')
+            ->with(null, null, null, PvDashboardService::EXCLUDED_TOTAL_STATUS)
+            ->willReturn(0);
+
+        $repo->expects($this->once())
+            ->method('totalPvValue')
+            ->with(null, null, null, PvDashboardService::EXCLUDED_TOTAL_STATUS)
+            ->willReturn(0.0);
 
         $repo->expects($this->once())
             ->method('financialByMonth')
@@ -107,6 +115,10 @@ class PvDashboardServiceTest extends TestCase
         $this->assertEquals(50000.00, $result['totals']['totalFaturado']);
         $this->assertEquals(20000.00, $result['totals']['totalPrevisao']);
         $this->assertCount(6, $result['statusBreakdown']);
+        $this->assertSame(
+            ['scm_aprovado', 'aguardando_liberacao', 'liberado_execucao', 'scm_enviado', 'negados', 'total_geral'],
+            array_column($result['statusBreakdown'], 'key')
+        );
     }
 
     public function testGetStatsGrouping(): void
@@ -117,6 +129,7 @@ class PvDashboardServiceTest extends TestCase
             ['status' => 'scm aprovado', 'count' => 5, 'totalValue' => '50000.00'],
             ['status' => 'cancelado', 'count' => 2, 'totalValue' => '1200.00'],
             ['status' => 'scm negado', 'count' => 1, 'totalValue' => '350.00'],
+            ['status' => 'scm enviado', 'count' => 2, 'totalValue' => '4500.00'],
             ['status' => 'aprovado aquisição/serviço', 'count' => 3, 'totalValue' => '20000.00'],
             ['status' => 'aguardando envio', 'count' => 4, 'totalValue' => '8000.00'],
         ]);
@@ -129,7 +142,7 @@ class PvDashboardServiceTest extends TestCase
         $repo->method('pvByMonth')->willReturn([]);
         $repo->method('listLocations')->willReturn([]);
         $repo->method('totalPvCount')->willReturn(15);
-        $repo->method('totalPvValue')->willReturn(79550.00);
+        $repo->method('totalPvValue')->willReturn(82850.00);
 
         $service = new PvDashboardService($repo);
         $result = $service->getStats();
@@ -141,35 +154,35 @@ class PvDashboardServiceTest extends TestCase
         $this->assertEquals(50000.00, $scmAprovado['value']);
         $this->assertEquals(5, $scmAprovado['count']);
 
-        $cancelados = $breakdown[1];
-        $this->assertEquals('cancelados', $cancelados['key']);
-        $this->assertEquals(1200.00, $cancelados['value']);
-        $this->assertEquals(2, $cancelados['count']);
-        $this->assertEquals('value', $cancelados['type']);
+        $aguardando = $breakdown[1];
+        $this->assertEquals('aguardando_liberacao', $aguardando['key']);
+        $this->assertEquals(8000.00, $aguardando['value']);
+        $this->assertEquals(4, $aguardando['count']);
+        $this->assertEquals('value', $aguardando['type']);
 
-        $negados = $breakdown[2];
+        $liberado = $breakdown[2];
+        $this->assertEquals('liberado_execucao', $liberado['key']);
+        $this->assertEquals(20000.00, $liberado['value']);
+        $this->assertEquals(3, $liberado['count']);
+
+        $scmEnviado = $breakdown[3];
+        $this->assertEquals('scm_enviado', $scmEnviado['key']);
+        $this->assertEquals(4500.00, $scmEnviado['value']);
+        $this->assertEquals(2, $scmEnviado['count']);
+
+        $negados = $breakdown[4];
         $this->assertEquals('negados', $negados['key']);
         $this->assertEquals(350.00, $negados['value']);
         $this->assertEquals(1, $negados['count']);
         $this->assertEquals('value', $negados['type']);
 
-        $aprovadoExec = $breakdown[3];
-        $this->assertEquals('aprovado_exec_aquisicao', $aprovadoExec['key']);
-        $this->assertEquals(20000.00, $aprovadoExec['value']);
-        $this->assertEquals(3, $aprovadoExec['count']);
-
-        $semAprovacao = $breakdown[4];
-        $this->assertEquals('sem_aprovacao', $semAprovacao['key']);
-        $this->assertEquals(8000.00, $semAprovacao['value']);
-        $this->assertEquals(4, $semAprovacao['count']);
-
         $totalGeral = $breakdown[5];
         $this->assertEquals('total_geral', $totalGeral['key']);
-        $this->assertEquals(79550.00, $totalGeral['value']);
+        $this->assertEquals(82850.00, $totalGeral['value']);
         $this->assertEquals(15, $totalGeral['count']);
 
         $this->assertEquals(50000.00, $result['totals']['totalFaturado']);
-        $this->assertEquals(28000.00, $result['totals']['totalPrevisao']);
+        $this->assertEquals(32500.00, $result['totals']['totalPrevisao']);
         $this->assertEquals(15, $result['totals']['totalPvCount']);
     }
 

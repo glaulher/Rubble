@@ -356,25 +356,53 @@ class PvDashboardRepository extends BaseRepository
         return $result->fetch_all(MYSQLI_ASSOC);
     }
 
-    public function totalPvCount(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null): int
+    public function totalPvCount(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null, ?string $excludeStatus = null): int
     {
         [$filter, $params, $types] = $this->buildFilterParams($periodStart, $periodEnd, $location);
-        $sql = "SELECT COUNT(*) as total FROM pv WHERE 1=1 {$filter}";
-        $result = $this->executePreparedQuery($sql, $params, $types);
+        if ($excludeStatus !== null && $excludeStatus !== '') {
+            $sql = "
+                SELECT COUNT(*) as total
+                FROM pv
+                WHERE EXISTS (
+                    SELECT 1 FROM pv_item pi_act
+                    WHERE pi_act.pv_id = pv.id AND pi_act.status != ?
+                ) {$filter}
+            ";
+            $allParams = array_merge([$excludeStatus], $params);
+            $allTypes = 's' . $types;
+        } else {
+            $sql = "SELECT COUNT(*) as total FROM pv WHERE 1=1 {$filter}";
+            $allParams = $params;
+            $allTypes = $types;
+        }
+        $result = $this->executePreparedQuery($sql, $allParams, $allTypes);
         $row = $result->fetch_assoc();
         return (int) ($row['total'] ?? 0);
     }
 
-    public function totalPvValue(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null): float
+    public function totalPvValue(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null, ?string $excludeStatus = null): float
     {
         [$filter, $params, $types] = $this->buildFilterParams($periodStart, $periodEnd, $location);
-        $sql = "
-            SELECT COALESCE(SUM(pi.valor_total), 0) as total
-            FROM pv
-            JOIN pv_item pi ON pi.pv_id = pv.id
-            WHERE 1=1 {$filter}
-        ";
-        $result = $this->executePreparedQuery($sql, $params, $types);
+        if ($excludeStatus !== null && $excludeStatus !== '') {
+            $sql = "
+                SELECT COALESCE(SUM(pi.valor_total), 0) as total
+                FROM pv
+                JOIN pv_item pi ON pi.pv_id = pv.id
+                WHERE pi.status != ? {$filter}
+            ";
+            $allParams = array_merge([$excludeStatus], $params);
+            $allTypes = 's' . $types;
+        } else {
+            $sql = "
+                SELECT COALESCE(SUM(pi.valor_total), 0) as total
+                FROM pv
+                JOIN pv_item pi ON pi.pv_id = pv.id
+                WHERE 1=1 {$filter}
+            ";
+            $allParams = $params;
+            $allTypes = $types;
+        }
+        $result = $this->executePreparedQuery($sql, $allParams, $allTypes);
         $row = $result->fetch_assoc();
         return (float) ($row['total'] ?? 0);
     }

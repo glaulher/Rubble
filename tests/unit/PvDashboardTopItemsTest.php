@@ -158,4 +158,19 @@ class PvDashboardTopItemsTest extends TestCase
         $this->assertSame('FILTRO APROVADO', $rows[0]['descricao_lpu']);
         $this->assertSame('SCM aprovado', $rows[0]['status']);
     }
+
+    public function testTotalPvCountAndValueExcludeCanceladoWhenRequested(): void
+    {
+        $pvActive = $this->insertTestPv('999806', 'TESTLOC_TOT', '2099-05-10');
+        $pvCancelled = $this->insertTestPv('999807', 'TESTLOC_TOT', '2099-05-12');
+
+        $this->insertTestPvItem($pvActive, 'lpu_material_clima', 'FILTRO ATIVO', 'Desc A', 2, 1200.00, 'SCM aprovado');
+        $this->insertTestPvItem($pvCancelled, 'lpu_material_clima', 'FILTRO CANCELADO', 'Desc B', 5, 5000.00, 'Cancelado');
+
+        $count = $this->repo->totalPvCount('2099-05-01', '2099-05-31', 'TESTLOC_TOT', 'Cancelado');
+        $value = $this->repo->totalPvValue('2099-05-01', '2099-05-31', 'TESTLOC_TOT', 'Cancelado');
+
+        $this->assertSame(1, $count);
+        $this->assertEqualsWithDelta(1200.00, $value, 0.01);
+    }
 }

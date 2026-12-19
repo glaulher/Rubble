@@ -9,6 +9,7 @@ class PvDashboardService
     public const FATURADO_STATUS = 'SCM aprovado';
     public const PREVISAO_EXCLUDE_STATUSES = ['SCM aprovado', 'Cancelado'];
     public const APPROVED_STATUS = 'SCM aprovado';
+    public const EXCLUDED_TOTAL_STATUS = 'Cancelado';
     public const MATERIAL_LPU_ORIGINS = ['lpu_material_clima', 'lpu_material_chiller'];
     public const SERVICE_LPU_ORIGINS = ['lpu_servico_clima', 'lpu_servico_chiller', 'lpu_civil'];
 
@@ -16,34 +17,34 @@ class PvDashboardService
 
     private const STATUS_GROUPS = [
         'scm_aprovado' => [
-            'label' => 'SCM Aprovado',
+            'label' => 'Faturado',
             'statuses' => ['SCM aprovado'],
             'type' => 'value',
         ],
-        'cancelados' => [
-            'label' => 'Cancelados',
-            'statuses' => ['Cancelado'],
+        'aguardando_liberacao' => [
+            'label' => 'Aguardando Liberação',
+            'statuses' => [
+                'Aguardando envio',
+                'E-mail de lib. aquisição/serviço',
+                'E-mail de lib. compr.',
+                'E-mail de aprov. serv.',
+                'E-mail de aprov. serv. realizado',
+            ],
+            'type' => 'value',
+        ],
+        'liberado_execucao' => [
+            'label' => 'Liberado p/ Execução',
+            'statuses' => ['Aprovado aquisição/serviço', 'Aprovado serv.', 'aprovado compr.'],
+            'type' => 'value',
+        ],
+        'scm_enviado' => [
+            'label' => 'Em Análise SCM',
+            'statuses' => ['SCM enviado'],
             'type' => 'value',
         ],
         'negados' => [
             'label' => 'Negados',
             'statuses' => ['SCM negado'],
-            'type' => 'value',
-        ],
-        'aprovado_exec_aquisicao' => [
-            'label' => 'Aprovado Exec./Aquisição',
-            'statuses' => ['Aprovado aquisição/serviço', 'Aprovado serv.', 'SCM enviado', 'aprovado compr.'],
-            'type' => 'value',
-        ],
-        'sem_aprovacao' => [
-            'label' => 'Sem Aprovação',
-            'statuses' => [
-                'Aguardando envio',
-                'E-mail de lib. aquisição/serviço',
-                'E-mail de aprov. serv. realizado',
-                'E-mail de aprov. serv.',
-                'E-mail de lib. compr.',
-            ],
             'type' => 'value',
         ],
     ];
@@ -92,8 +93,8 @@ class PvDashboardService
         $pvByMonth = $this->repository->pvByMonth($periodStart, $periodEnd, $location);
         $locations = $this->repository->listLocations();
 
-        $realTotalCount = $this->repository->totalPvCount($periodStart, $periodEnd, $location);
-        $realTotalValue = $this->repository->totalPvValue($periodStart, $periodEnd, $location);
+        $realTotalCount = $this->repository->totalPvCount($periodStart, $periodEnd, $location, self::EXCLUDED_TOTAL_STATUS);
+        $realTotalValue = $this->repository->totalPvValue($periodStart, $periodEnd, $location, self::EXCLUDED_TOTAL_STATUS);
 
         $statusMap = [];
         foreach ($statusCounts as $s) {
@@ -128,7 +129,7 @@ class PvDashboardService
 
         $breakdown[] = [
             'key' => 'total_geral',
-            'label' => 'Total Geral PVs',
+            'label' => 'Carteira Ativa',
             'value' => $realTotalValue,
             'count' => $realTotalCount,
             'type' => 'value',
@@ -139,7 +140,7 @@ class PvDashboardService
         foreach ($breakdown as $b) {
             if ($b['key'] === 'scm_aprovado') {
                 $totalFaturado += $b['value'];
-            } elseif ($b['key'] === 'aprovado_exec_aquisicao' || $b['key'] === 'sem_aprovacao') {
+            } elseif (in_array($b['key'], ['aguardando_liberacao', 'liberado_execucao', 'scm_enviado'], true)) {
                 $totalPrevisao += $b['value'];
             }
         }

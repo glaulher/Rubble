@@ -101,7 +101,7 @@ class PvDashboardBreakdownAndExtractTest extends TestCase
         $this->assertEqualsWithDelta(1430.65, $result[0]['totalValue'], 0.01);
     }
 
-    public function testGetStatsSeparatesCanceladosAndNegadosCards(): void
+    public function testGetStatsOrganizesExecutiveFunnelCardsAndExcludesCanceladosFromTotal(): void
     {
         $repo = $this->createMock(PvDashboardRepository::class);
         $repo->method('statusCounts')->willReturn([
@@ -109,21 +109,20 @@ class PvDashboardBreakdownAndExtractTest extends TestCase
             ['status' => 'Cancelado', 'count' => 2, 'totalValue' => '1500.00'],
             ['status' => 'SCM negado', 'count' => 3, 'totalValue' => '900.00'],
             ['status' => 'Aprovado aquisição/serviço', 'count' => 3, 'totalValue' => '20000.00'],
+            ['status' => 'SCM enviado', 'count' => 2, 'totalValue' => '4500.00'],
             ['status' => 'Aguardando envio', 'count' => 4, 'totalValue' => '8000.00'],
+            ['status' => 'E-mail de lib. aquisição/serviço', 'count' => 6, 'totalValue' => '12000.00'],
         ]);
         $repo->method('financialByMonth')->willReturn([]);
         $repo->method('listApprovedLocationItems')->willReturn([]);
         $repo->method('listEquipmentItems')->willReturn([]);
         $repo->method('listEquipmentSiteAliases')->willReturn([]);
         $repo->method('topMaterials')->willReturn([]);
-        $repo->method('topServices')->willReturn([
-            ['descricao_lpu' => 'M-203_CONECTOR', 'descricao' => '', 'quantidade' => '36', 'valorTotal' => '383.76'],
-            ['descricao_lpu' => 'M-710_RELE DE TEMPO', 'descricao' => '', 'quantidade' => '2', 'valorTotal' => '521.06'],
-        ]);
+        $repo->method('topServices')->willReturn([]);
         $repo->method('pvByMonth')->willReturn([]);
         $repo->method('listLocations')->willReturn([]);
-        $repo->method('totalPvCount')->willReturn(17);
-        $repo->method('totalPvValue')->willReturn(80400.00);
+        $repo->method('totalPvCount')->with(null, null, null, 'Cancelado')->willReturn(20);
+        $repo->method('totalPvValue')->with(null, null, null, 'Cancelado')->willReturn(95400.00);
 
         $service = new PvDashboardService($repo);
         $result = $service->getStats();
@@ -134,17 +133,37 @@ class PvDashboardBreakdownAndExtractTest extends TestCase
         }
 
         $this->assertCount(6, $result['statusBreakdown']);
-        $this->assertArrayHasKey('cancelados', $byKey);
-        $this->assertArrayHasKey('negados', $byKey);
+        $this->assertSame(
+            ['scm_aprovado', 'aguardando_liberacao', 'liberado_execucao', 'scm_enviado', 'negados', 'total_geral'],
+            array_column($result['statusBreakdown'], 'key')
+        );
+        $this->assertArrayNotHasKey('cancelados', $byKey);
         $this->assertArrayNotHasKey('cancelados_negados', $byKey);
 
-        $this->assertSame('Cancelados', $byKey['cancelados']['label']);
-        $this->assertSame(1500.0, $byKey['cancelados']['value']);
-        $this->assertSame(2, $byKey['cancelados']['count']);
+        $this->assertSame('Faturado', $byKey['scm_aprovado']['label']);
+        $this->assertSame(50000.0, $byKey['scm_aprovado']['value']);
+        $this->assertSame(5, $byKey['scm_aprovado']['count']);
+
+        $this->assertSame('Aguardando Liberação', $byKey['aguardando_liberacao']['label']);
+        $this->assertSame(20000.0, $byKey['aguardando_liberacao']['value']);
+        $this->assertSame(10, $byKey['aguardando_liberacao']['count']);
+
+        $this->assertSame('Liberado p/ Execução', $byKey['liberado_execucao']['label']);
+        $this->assertSame(20000.0, $byKey['liberado_execucao']['value']);
+        $this->assertSame(3, $byKey['liberado_execucao']['count']);
+
+        $this->assertSame('Em Análise SCM', $byKey['scm_enviado']['label']);
+        $this->assertSame(4500.0, $byKey['scm_enviado']['value']);
+        $this->assertSame(2, $byKey['scm_enviado']['count']);
 
         $this->assertSame('Negados', $byKey['negados']['label']);
         $this->assertSame(900.0, $byKey['negados']['value']);
         $this->assertSame(3, $byKey['negados']['count']);
+
+        $this->assertSame('Carteira Ativa', $byKey['total_geral']['label']);
+        $this->assertSame(95400.0, $byKey['total_geral']['value']);
+        $this->assertSame(20, $byKey['total_geral']['count']);
+        $this->assertEquals(44500.0, $result['totals']['totalPrevisao']);
     }
 
     public function testGetStatsReconcilesStaleMixedScmDeniedItemsAcrossCardsAndCharts(): void
