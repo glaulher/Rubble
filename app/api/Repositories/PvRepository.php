@@ -96,7 +96,15 @@ class PvRepository extends BaseRepository
                     SUBSTRING_INDEX(
                         GROUP_CONCAT(status ORDER BY {$statusPrioritySql}),
                         ',', 1
-                    ) AS worst_status
+                    ) AS worst_status,
+                    SUM(CASE WHEN LOWER(TRIM(COALESCE(status, ''))) = 'scm negado' THEN 1 ELSE 0 END) AS denied_count,
+                    SUBSTRING_INDEX(
+                        GROUP_CONCAT(
+                            CASE WHEN LOWER(TRIM(COALESCE(status, ''))) NOT IN ('scm negado', 'cancelado') THEN status END
+                            ORDER BY {$statusPrioritySql}
+                        ),
+                        ',', 1
+                    ) AS active_status
                 FROM pv_item
                 GROUP BY pv_id
             )
@@ -105,7 +113,9 @@ class PvRepository extends BaseRepository
                 COALESCE(SUM(pi.valor_total), 0) as valor_total,
                 COUNT(pi.id) as itens_count,
                 COALESCE(os_agg.os_numbers, '') as `os`,
-                status_agg.worst_status
+                status_agg.worst_status,
+                COALESCE(status_agg.denied_count, 0) as denied_count,
+                status_agg.active_status
             FROM pv
             LEFT JOIN pv_item pi ON pi.pv_id = pv.id
             LEFT JOIN equipamentos e ON e.id = pv.equipamento_id

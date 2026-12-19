@@ -63,19 +63,37 @@ class PvService
         $candidates = $this->repository->getMixedScmCandidateItems($search, $status, $cycle);
         if (!empty($candidates)) {
             $resolvedCandidates = $this->applyScmItemStatuses($candidates);
-            $deniedPvIds = [];
+            $resolvedDeniedByPv = [];
             foreach ($resolvedCandidates as $candidate) {
                 $stLower = mb_strtolower(trim((string) ($candidate['status'] ?? '')), 'UTF-8');
                 if ($stLower === 'scm negado' || $stLower === 'cancelado') {
                     $totalValor -= (float) ($candidate['valor_total'] ?? 0);
-                    $deniedPvIds[(int) ($candidate['pv_id'] ?? 0)] = true;
+                    if ($stLower === 'scm negado') {
+                        $pid = (int) ($candidate['pv_id'] ?? 0);
+                        $resolvedDeniedByPv[$pid] = ($resolvedDeniedByPv[$pid] ?? 0) + 1;
+                    }
                 }
             }
             $totalValor = max(0.0, $totalValor);
             foreach ($formattedItems as &$row) {
-                if (isset($deniedPvIds[(int) ($row['id'] ?? 0)])) {
-                    $row['worst_status'] = 'SCM negado';
+                $pid = (int) ($row['id'] ?? 0);
+                if (!isset($resolvedDeniedByPv[$pid])) {
+                    continue;
                 }
+                $totalDenied = (int) ($row['denied_count'] ?? 0) + $resolvedDeniedByPv[$pid];
+                $totalItens = (int) ($row['itens_count'] ?? 0);
+                $row['denied_count'] = $totalDenied;
+
+                if ($totalItens > 0 && $totalDenied >= $totalItens) {
+                    $row['active_status'] = null;
+                } elseif (empty($row['active_status'])) {
+                    $worstLower = mb_strtolower(trim((string) ($row['worst_status'] ?? '')), 'UTF-8');
+                    $row['active_status'] = ($worstLower !== '' && $worstLower !== 'scm negado' && $worstLower !== 'cancelado')
+                        ? $row['worst_status']
+                        : null;
+                }
+
+                $row['worst_status'] = 'SCM negado';
             }
             unset($row);
         }

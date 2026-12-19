@@ -5,8 +5,8 @@ import { getToken } from '/public/js/core/auth.js';
 import { iconButtonHtml } from '/public/js/components/button.js';
 import { PV_STATUSES } from './constants.js';
 import { formatDate, getStatusBadge, generateCicloOptions, updatePvCounter } from './form-utils.js';
-import { deletePv, openStatusModal, closeStatusModal, confirmStatusChange, openPvItemModal, closePvItemModal } from './modals.js?v=6';
-import { openPvEmailModal, sendPvEmail, closePvEmailModal } from './modal-email.js?v=5';
+import { deletePv, openStatusModal, closeStatusModal, confirmStatusChange, openPvItemModal, closePvItemModal } from './modals.js?v=7';
+import { openPvEmailModal, sendPvEmail, closePvEmailModal } from './modal-email.js?v=6';
 import { generatePvCSV } from './csv-export.js?v=2';
 import { downloadPvPdf } from './pdf-export.js?v=2';
 
@@ -228,6 +228,21 @@ function renderOsCell(osString) {
     .join(', ');
 }
 
+export function renderPvStatusCell(pv) {
+  const deniedCount = parseInt(pv?.denied_count || 0, 10) || 0;
+  const activeStatus = pv?.active_status || null;
+  if (deniedCount > 0 && activeStatus) {
+    const deniedLabel = `${deniedCount} negado${deniedCount > 1 ? 's' : ''}`;
+    return (
+      '<span class="inline-flex items-center gap-1.5 flex-wrap">' +
+      getStatusBadge(activeStatus) +
+      `<span class="inline-block bg-red-100 text-red-700 px-2 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap">${escapeHtml(deniedLabel)}</span>` +
+      '</span>'
+    );
+  }
+  return getStatusBadge(pv?.worst_status);
+}
+
 export function buildPvRowHtml(pv) {
   const itensCount = pv.itens_count || 0;
   const valorTotal =
@@ -248,7 +263,7 @@ export function buildPvRowHtml(pv) {
     <td class="hidden md:table-cell px-4 py-4 text-sm text-slate-700">${renderOsCell(pv.os)}</td>
     <td class="hidden md:table-cell px-4 py-4 text-sm text-slate-700">${escapeHtml(pv.local)}</td>
     <td class="hidden md:table-cell px-4 py-4 text-sm text-slate-700">${escapeHtml(pv.equipamento || '-')}</td>
-    <td class="px-4 py-4 text-sm">${getStatusBadge(pv.worst_status)}</td>
+    <td class="px-4 py-4 text-sm">${renderPvStatusCell(pv)}</td>
     <td class="hidden md:table-cell px-4 py-4 text-sm">${getAssuntoEmailBadge(pv.ultimo_assunto_email)}</td>
     <td class="hidden md:table-cell px-4 py-4 text-sm text-slate-700">${itensCount} ite${itensCount !== 1 ? 'ns' : 'm'}</td>
     <td class="hidden md:table-cell px-4 py-4 text-sm font-medium text-slate-900">${valorTotal}</td>

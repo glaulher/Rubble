@@ -1,5 +1,5 @@
 import { showToast, showModal, hideModal } from '/public/js/core/dom.js';
-import { resetPvState } from './list.js?v=6';
+import { resetPvState } from './list.js?v=7';
 
 export function openPvEmailModal(options) {
   const isBatch = options && options.batch;

@@ -25,6 +25,8 @@ class Pv
     public ?float $totalValue = null;
     public ?int $itemsCount = null;
     public ?string $worstStatus = null;
+    public ?string $activeStatus = null;
+    public ?int $deniedCount = null;
     public ?string $ultimoAssuntoEmail = null;
 
     public function __construct(array $data)
@@ -49,6 +51,8 @@ class Pv
         $this->totalValue = isset($data['valor_total']) ? (float) $data['valor_total'] : null;
         $this->itemsCount = isset($data['itens_count']) ? (int) $data['itens_count'] : null;
         $this->worstStatus = $data['worst_status'] ?? null;
+        $this->activeStatus = $data['active_status'] ?? null;
+        $this->deniedCount = isset($data['denied_count']) ? (int) $data['denied_count'] : null;
     }
 
     public function toArray(): array
@@ -91,6 +95,11 @@ class Pv
 
         if ($this->itemsCount !== null) {
             $arr['itens_count'] = $this->itemsCount;
+        }
+
+        if ($this->deniedCount !== null) {
+            $arr['denied_count'] = $this->deniedCount;
+            $arr['active_status'] = $this->activeStatus;
         }
 
         return $arr;

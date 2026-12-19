@@ -5,6 +5,7 @@ import {
   isPvItemExcludedFromTotal,
   calculatePvPdfTotal,
 } from '../public/js/pv/pdf-export.js';
+import { renderPvStatusCell, buildPvRowHtml } from '../public/js/pv/list.js';
 
 describe('PV CSV report - per-line status', () => {
   it('uses each item individual status instead of pv.worst_status on item rows', () => {
@@ -351,5 +352,55 @@ describe('PV PDF report - per-line status and excluded totals', () => {
 
     expect(textCalls.some((t) => t.includes('0,00'))).toBe(true);
     expect(textCalls.some((t) => t.includes('450,00') && textCalls[textCalls.indexOf(t) - 1] === 'Total Geral')).toBe(false);
+  });
+});
+
+describe('PV list status cell - composite badge (1A)', () => {
+  it('renders active_status badge plus red denied count pill when PV has mixed approved and denied items', () => {
+    const html = renderPvStatusCell({
+      worst_status: 'SCM negado',
+      active_status: 'SCM aprovado',
+      denied_count: 3,
+    });
+    expect(html).toContain('SCM aprovado');
+    expect(html).toContain('3 negados');
+    expect(html).toContain('bg-red-100 text-red-700');
+    expect(html).not.toContain('SCM negado');
+  });
+
+  it('uses singular "1 negado" when denied_count is 1', () => {
+    const html = renderPvStatusCell({
+      worst_status: 'SCM negado',
+      active_status: 'SCM aprovado',
+      denied_count: 1,
+    });
+    expect(html).toContain('SCM aprovado');
+    expect(html).toContain('1 negado');
+    expect(html).not.toContain('1 negados');
+  });
+
+  it('renders only SCM negado when all items are denied (active_status is null)', () => {
+    const html = renderPvStatusCell({
+      worst_status: 'SCM negado',
+      active_status: null,
+      denied_count: 2,
+    });
+    expect(html).toContain('SCM negado');
+    expect(html).not.toContain('negados');
+  });
+
+  it('uses renderPvStatusCell inside buildPvRowHtml', () => {
+    const rowHtml = buildPvRowHtml({
+      id: 90,
+      numero_pv: '260095',
+      local: 'MESQDTC',
+      worst_status: 'SCM negado',
+      active_status: 'SCM aprovado',
+      denied_count: 3,
+      itens_count: 19,
+      valor_total: 10045.54,
+    });
+    expect(rowHtml).toContain('SCM aprovado');
+    expect(rowHtml).toContain('3 negados');
   });
 });

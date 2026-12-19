@@ -234,9 +234,58 @@ class PvScmItemStatusSyncTest extends TestCase
         $this->assertSame('SCM aprovado', $loaded['itens'][0]['status']);
         $this->assertSame('SCM negado', $loaded['itens'][1]['status']);
 
-        // 3. listAll adjusts total_valor badge excluding item 1428 (277.16)
+        // 3. listAll adjusts total_valor badge excluding item 1428 (277.16) and exposes active_status + denied_count
         $list = $service->listAll();
         $this->assertEqualsWithDelta(521.06, $list['total_valor'], 0.01);
         $this->assertSame('SCM negado', $list['items'][0]['worst_status']);
+        $this->assertSame('SCM aprovado', $list['items'][0]['active_status']);
+        $this->assertSame(1, $list['items'][0]['denied_count']);
+    }
+
+    public function testListAllClearsActiveStatusWhenAllItemsOfPvAreDenied(): void
+    {
+        $pvRepo = $this->createMock(PvRepository::class);
+        $ticketService = $this->createMock(TicketService::class);
+
+        $pvEntity = new Pv([
+            'id' => '91',
+            'numero_pv' => '260096',
+            'local' => 'MESQDTC',
+            'equipamento_id' => '4',
+            'worst_status' => 'SCM aprovado',
+            'valor_total' => '277.16',
+            'itens_count' => '1',
+        ]);
+
+        $pvRepo->method('listAll')->willReturn([$pvEntity]);
+        $pvRepo->method('count')->willReturn(1);
+        $pvRepo->method('getTotalValue')->willReturn(277.16);
+        $pvRepo->method('getMixedScmCandidateItems')->willReturn([
+            [
+                'id' => 1428,
+                'pv_id' => 91,
+                'lpu_origem' => 'lpu_civil',
+                'numero_item' => 203,
+                'descricao_lpu' => 'M-203_CONECTOR',
+                'fatura' => 'lpu',
+                'valor_total' => 277.16,
+                'scm' => '534856',
+                'status' => 'SCM aprovado',
+            ],
+        ]);
+        $pvRepo->method('getScmItemsByCodes')->with(['534856'])->willReturn([
+            '534856' => [
+                ['servico' => 'M-710 - rele de tempo', 'subtotal_execucao' => 521.06, 'status' => 'SCM aprovado'],
+                ['servico' => 'M-203 - conector', 'subtotal_execucao' => 277.16, 'status' => 'SCM negado'],
+            ],
+        ]);
+
+        $service = new PvService($pvRepo, $ticketService);
+        $list = $service->listAll();
+
+        $this->assertEqualsWithDelta(0.0, $list['total_valor'], 0.01);
+        $this->assertSame('SCM negado', $list['items'][0]['worst_status']);
+        $this->assertNull($list['items'][0]['active_status']);
+        $this->assertSame(1, $list['items'][0]['denied_count']);
     }
 }

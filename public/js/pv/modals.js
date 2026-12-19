@@ -2,7 +2,7 @@ import { showToast, showModal, hideModal, confirmDelete } from '/public/js/core/
 import { escapeHtml } from '/public/js/core/utils.js';
 import { iconButtonHtml } from '/public/js/components/button.js';
 import { updateHeaderTotal, populateStatusSelect } from './form-utils.js';
-import { resetPvState, copyText } from './list.js?v=6';
+import { resetPvState, copyText } from './list.js?v=7';
 
 let pvEmailBatchIds = null;
 let pvEmailBatchUf = null;
