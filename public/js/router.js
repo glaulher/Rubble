@@ -3,7 +3,7 @@ import { authGuard, updateUserDisplay, applyRoleVisibility, destroyTurnstile, in
 import { initHome } from '/public/js/home/home-ui.js';
 import { loadHomeForm } from '/public/js/home/form.js';
 import { loadPvForm } from '/public/js/pv/form.js';
-import { initPvDashboard } from '/public/js/pv/dashboard.js?v=2';
+import { initPvDashboard } from '/public/js/pv/dashboard.js?v=3';
 import { initPv } from '/public/js/pv/list.js?v=7';
 import { loadUserForm } from '/public/js/user/form.js';
 import { initUsers } from '/public/js/user/list.js';
@@ -21,7 +21,7 @@ import { initPendingTickets } from '/public/js/pending-tickets/list.js';
 import { initOsDashboard } from '/public/js/os/dashboard.js';
 import { initFilters } from '/public/js/filter-exchanges/list.js';
 import { initPdfAudit } from '/public/js/pdf-audit/audit.js';
-import { initEquipamentDashboard } from '/public/js/equipment/dashboard.js';
+import { initEquipamentDashboard } from '/public/js/equipment/dashboard.js?v=2';
 import { initPreventivaDashboard } from '/public/js/preventiva/dashboard.js';
 import { initInventoryList } from '/public/js/inventory/list.js?v=36';
 import { loadInventoryForm } from '/public/js/inventory/form.js?v=34';

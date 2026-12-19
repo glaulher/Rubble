@@ -1,5 +1,5 @@
 import { isDarkMode } from '/public/js/core/utils.js';
-import { generateReport } from '/public/js/utils/report.js';
+import { generateReport } from '/public/js/utils/report.js?v=2';
 
 export function pvBarGradient(ctx, chartArea) {
   if (!chartArea) return '#0ea5e9';

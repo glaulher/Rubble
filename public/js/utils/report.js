@@ -1,5 +1,27 @@
 import { showToast } from '/public/js/core/dom.js';
 
+export const REPORT_CORNER_RADIUS_PX = 10;
+
+export function clipRoundedRect(ctx, width, height, radius) {
+  const r = Math.max(0, Math.min(radius, width / 2, height / 2));
+  ctx.beginPath();
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(0, 0, width, height, r);
+  } else {
+    ctx.moveTo(r, 0);
+    ctx.lineTo(width - r, 0);
+    ctx.quadraticCurveTo(width, 0, width, r);
+    ctx.lineTo(width, height - r);
+    ctx.quadraticCurveTo(width, height, width - r, height);
+    ctx.lineTo(r, height);
+    ctx.quadraticCurveTo(0, height, 0, height - r);
+    ctx.lineTo(0, r);
+    ctx.quadraticCurveTo(0, 0, r, 0);
+    ctx.closePath();
+  }
+  ctx.clip();
+}
+
 export async function generateReport() {
   const btn = document.getElementById('generateReportBtn');
   if (!btn) return;
@@ -67,6 +89,7 @@ export async function generateReport() {
       sliceCanvas.width = fullCanvas.width;
       sliceCanvas.height = slicePxH;
       const ctx = sliceCanvas.getContext('2d');
+      clipRoundedRect(ctx, sliceCanvas.width, sliceCanvas.height, REPORT_CORNER_RADIUS_PX * scale);
       ctx.drawImage(fullCanvas, 0, s.y * scale, fullCanvas.width, slicePxH, 0, 0, fullCanvas.width, slicePxH);
 
       const imgData = sliceCanvas.toDataURL('image/png');

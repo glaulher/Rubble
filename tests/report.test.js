@@ -1,4 +1,7 @@
 import { describe, it, expect, beforeEach } from "bun:test";
+import { readFileSync } from "fs";
+import { resolve } from "path";
+import { clipRoundedRect, REPORT_CORNER_RADIUS_PX } from "../public/js/utils/report.js";
 
 // ─── calcSlices ────────────────────────────────────────────────────
 function calcSlices(usableW, pageH) {
@@ -256,5 +259,58 @@ describe("preloadImages", () => {
 
     var result = await promise;
     expect(result).toHaveLength(2);
+  });
+});
+
+// ─── clipRoundedRect Tests ─────────────────────────────────────────
+
+describe("clipRoundedRect", () => {
+  it("uses corner radius constant of 10px", () => {
+    expect(REPORT_CORNER_RADIUS_PX).toBe(10);
+  });
+
+  it("uses ctx.roundRect and ctx.clip when available", () => {
+    const calls = [];
+    const ctx = {
+      beginPath: () => calls.push(["beginPath"]),
+      roundRect: (x, y, w, h, r) => calls.push(["roundRect", x, y, w, h, r]),
+      clip: () => calls.push(["clip"]),
+    };
+
+    clipRoundedRect(ctx, 1600, 1200, 20);
+
+    expect(calls).toEqual([
+      ["beginPath"],
+      ["roundRect", 0, 0, 1600, 1200, 20],
+      ["clip"],
+    ]);
+  });
+
+  it("falls back to quadraticCurveTo path and clamps radius for small slices", () => {
+    const calls = [];
+    const ctx = {
+      beginPath: () => calls.push("beginPath"),
+      moveTo: (x, y) => calls.push(["moveTo", x, y]),
+      lineTo: (x, y) => calls.push(["lineTo", x, y]),
+      quadraticCurveTo: (cx, cy, x, y) => calls.push(["quad", cx, cy, x, y]),
+      closePath: () => calls.push("closePath"),
+      clip: () => calls.push("clip"),
+    };
+
+    // height = 16 -> clamped radius = 8
+    clipRoundedRect(ctx, 1000, 16, 20);
+
+    expect(calls[0]).toBe("beginPath");
+    expect(calls[1]).toEqual(["moveTo", 8, 0]);
+    expect(calls[calls.length - 2]).toBe("closePath");
+    expect(calls[calls.length - 1]).toBe("clip");
+  });
+
+  it("applies rounded clip before drawImage in generateReport", () => {
+    const reportSource = readFileSync(resolve(__dirname, "../public/js/utils/report.js"), "utf-8");
+    const clipIdx = reportSource.indexOf("clipRoundedRect(ctx, sliceCanvas.width, sliceCanvas.height, REPORT_CORNER_RADIUS_PX * scale)");
+    const drawIdx = reportSource.indexOf("ctx.drawImage(");
+    expect(clipIdx).toBeGreaterThan(-1);
+    expect(drawIdx).toBeGreaterThan(clipIdx);
   });
 });
