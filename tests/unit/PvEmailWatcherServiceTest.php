@@ -75,7 +75,7 @@ class PvEmailWatcherServiceTest extends TestCase
     {
         $reflection = new \ReflectionClass($this->service);
         $method = $reflection->getMethod('getBodySearchPattern');
-        $this->assertEquals('/aprovad/i', $method->invoke($this->service));
+        $this->assertEquals('/\baprovad[oa]s?\b/ui', $method->invoke($this->service));
     }
 
     public function testDecodeSubjectPlain(): void
@@ -228,6 +228,9 @@ class PvEmailWatcherServiceTest extends TestCase
 
         $batchBody = "Aprovado as PVs: 260010, 260011.";
         $this->assertEquals(['260010', '260011'], $method->invoke($this->service, $batchBody));
+
+        $multiMentionBody = "Boa tarde,\nFavor aprovar a PV 260010 e também a PV: 260011 e PV260012.\nObrigado.";
+        $this->assertEquals(['260010', '260011', '260012'], $method->invoke($this->service, $multiMentionBody));
     }
 
     public function testIsApprovalMessagePositive(): void
@@ -255,6 +258,34 @@ class PvEmailWatcherServiceTest extends TestCase
         $this->assertFalse($method->invoke($this->service, 'Recusado o orçamento'));
         $this->assertFalse($method->invoke($this->service, 'Não autorizo este serviço'));
         $this->assertFalse($method->invoke($this->service, 'Favor enviar maiores esclarecimentos'));
+        $this->assertFalse($method->invoke($this->service, 'Ainda não foi aprovado pelo gerente'));
+        $this->assertFalse($method->invoke($this->service, 'Nao esta autorizado no momento'));
+        $this->assertFalse($method->invoke($this->service, 'Este orçamento não será aprovado'));
+        $this->assertFalse($method->invoke($this->service, 'Segue o contato do aprovador financeiro'));
+    }
+
+    public function testIsApprovalMessageIgnoresQuotedReplyHistory(): void
+    {
+        $reflection = new \ReflectionClass($this->service);
+        $method = $reflection->getMethod('isApprovalMessage');
+
+        $approvedOverOldRejection = "Aprovado, pode seguir.\n\nEm 19/12/2026 João escreveu:\n> Anteriormente não aprovado";
+        $this->assertTrue($method->invoke($this->service, $approvedOverOldRejection));
+
+        $neutralOverOldApproval = "Favor revisar o valor.\n\n-----Mensagem original-----\nStatus anterior: aprovado.";
+        $this->assertFalse($method->invoke($this->service, $neutralOverOldApproval));
+
+        $approvedOverFromHeader = "De acordo\n\nFrom: financeiro@empresa.com\nSent: Sunday, Dec 20\nReprovado anteriormente";
+        $this->assertTrue($method->invoke($this->service, $approvedOverFromHeader));
+    }
+
+    public function testCheckPvApprovalCronExitsZeroUnlessErrorsExist(): void
+    {
+        $cronPath = __DIR__ . '/../../app/api/Cron/check_pv_approval.php';
+        $source = file_get_contents($cronPath);
+        $this->assertIsString($source);
+        $this->assertStringContainsString("exit(!empty(\$result['errors']) ? 1 : 0);", $source);
+        $this->assertStringNotContainsString("exit((\$result['approved'] ?? 0) > 0 ? 0 : 1);", $source);
     }
 
     public function testNestedMultipartExtraction(): void

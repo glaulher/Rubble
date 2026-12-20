@@ -271,29 +271,28 @@ class PvEmailWatcherService
         return $numbers[0] ?? null;
     }
 
-    private function extractPvNumbers(string $subject): array
+    private function extractPvNumbers(string $text): array
     {
-        if (preg_match('/PVs?:?\s*([\d\s,;\/-]+)/i', $subject, $match)) {
-            if (preg_match_all('/\b(\d{6})\b/', $match[1], $numMatches)) {
-                return array_values(array_unique($numMatches[1]));
+        $found = [];
+
+        if (preg_match_all('/PVs?:?\s*([\d\s,;\/-]+)/i', $text, $blocks)) {
+            foreach ($blocks[1] as $block) {
+                if (preg_match_all('/\b(\d{6})\b/', $block, $numMatches)) {
+                    array_push($found, ...$numMatches[1]);
+                }
             }
         }
 
-        if (preg_match_all('/PV\D*?(\d{6})/i', $subject, $matches)) {
-            return array_values(array_unique($matches[1]));
+        if (preg_match_all('/PV[^\d\r\n]{0,20}?(\d{6})/i', $text, $matches)) {
+            array_push($found, ...$matches[1]);
         }
 
-        return [];
+        return array_values(array_unique($found));
     }
 
     private function extractPvNumbersFromBody(string $body): array
     {
-        if (preg_match('/PVs?:?\s*([\d\s,;\/-]+)/i', $body, $match)) {
-            if (preg_match_all('/\b(\d{6})\b/', $match[1], $numMatches)) {
-                return array_values(array_unique($numMatches[1]));
-            }
-        }
-        return [];
+        return $this->extractPvNumbers($body);
     }
 
     protected function fetchBodyText($mbox, int $uid): string
@@ -382,17 +381,41 @@ class PvEmailWatcherService
         return '';
     }
 
+    private function extractTopReply(string $bodyText): string
+    {
+        $lines = preg_split('/\r\n|\r|\n/', $bodyText);
+        if ($lines === false) {
+            return trim($bodyText);
+        }
+
+        $replyLines = [];
+        foreach ($lines as $line) {
+            $trimmed = trim($line);
+            if (preg_match('/^(?:>|-{3,}\s*(?:Mensagem\s+original|Original\s+Message|Forwarded\s+message)|Em\s+.+escreveu:\s*$|On\s+.+wrote:\s*$|(?:De|From|Enviada\s+em|Sent):\s+.+$)/ui', $trimmed)) {
+                break;
+            }
+            $replyLines[] = $line;
+        }
+
+        return trim(implode("\n", $replyLines));
+    }
+
     private function isApprovalMessage(string $bodyText): bool
     {
-        if (preg_match('/\b(reprovad[oa]s?|recusad[oa]s?|desaprovad[oa]s?|n[aã]o\s+aprovad[oa]s?|n[aã]o\s+aprovo|n[aã]o\s+autorizad[oa]s?|n[aã]o\s+autorizo)\b/ui', $bodyText)) {
+        $replyText = $this->extractTopReply($bodyText);
+        if ($replyText === '') {
             return false;
         }
 
-        if (preg_match($this->getBodySearchPattern(), $bodyText)) {
+        if (preg_match('/\b(?:reprovad[oa]s?|recusad[oa]s?|desaprovad[oa]s?|n[aã]o\s+(?:\p{L}+\s+){0,3}?(?:aprovad[oa]s?|aprovo|aprovamos|autorizad[oa]s?|autorizo))\b/ui', $replyText)) {
+            return false;
+        }
+
+        if (preg_match($this->getBodySearchPattern(), $replyText)) {
             return true;
         }
 
-        if (preg_match('/\b(aprovo|aprovamos|autorizad[oa]s?|autorizo|de\s+acordo)\b/ui', $bodyText)) {
+        if (preg_match('/\b(?:aprovo|aprovamos|autorizad[oa]s?|autorizo|de\s+acordo)\b/ui', $replyText)) {
             return true;
         }
 
@@ -401,7 +424,7 @@ class PvEmailWatcherService
 
     private function getBodySearchPattern(): string
     {
-        return '/aprovad/i';
+        return '/\baprovad[oa]s?\b/ui';
     }
 
     protected function isAlreadyProcessed(int $uid, string $mailboxKey): bool

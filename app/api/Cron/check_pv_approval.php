@@ -22,7 +22,7 @@ if (PHP_SAPI === 'cli') {
         }
     }
 
-    exit(($result['approved'] ?? 0) > 0 ? 0 : 1);
+    exit(!empty($result['errors']) ? 1 : 0);
 }
 
 return $result;
