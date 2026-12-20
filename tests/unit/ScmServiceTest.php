@@ -751,5 +751,58 @@ class ScmServiceTest extends TestCase
 
         $this->assertSame(0, $result['pv_cycles_updated']);
     }
+
+    public function testImportBatchMapsValidadoVerificadoAndConferidoDistinctly(): void
+    {
+        $repo = $this->createMockRepo();
+        $repo->method('findByScmCode')->willReturnOnConsecutiveCalls(
+            null,
+            ['id' => 21, 'scm' => '540010', 'data_validacao' => '2026-12-10', 'data_execucao' => null, 'data' => '2026-12-01'],
+            null,
+            ['id' => 22, 'scm' => '540011', 'data_validacao' => null, 'data_execucao' => '2026-12-11', 'data' => '2026-12-01']
+        );
+        $repo->method('upsert')->willReturn(true);
+
+        $savedStatuses = [];
+        $repo->expects($this->exactly(2))
+            ->method('upsertItems')
+            ->willReturnCallback(function (int $scmId, array $items) use (&$savedStatuses): bool {
+                foreach ($items as $item) {
+                    $savedStatuses[] = $item['status'];
+                }
+                return true;
+            });
+
+        $rows = [
+            [
+                'SCM' => '540010',
+                'DATA' => '01/12/2026',
+                'STATUS' => 'VALIDADO',
+                'SITE' => 'RSD',
+                'SERVIÇO' => 'Item Validado',
+                'UNIDADE' => 'UN',
+                'VALOR' => '100',
+                'QTDE_EXECUÇÃO' => '1',
+                'SUBTOTAL_EXECUÇÃO' => '100',
+            ],
+            [
+                'SCM' => '540011',
+                'DATA' => '01/12/2026',
+                'STATUS' => 'VERIFICADO',
+                'SITE' => 'RSD',
+                'SERVIÇO' => 'Item Verificado',
+                'UNIDADE' => 'UN',
+                'VALOR' => '200',
+                'QTDE_EXECUÇÃO' => '1',
+                'SUBTOTAL_EXECUÇÃO' => '200',
+            ],
+        ];
+
+        $service = $this->createService($repo);
+        $result = $service->importBatch($rows);
+
+        $this->assertSame(2, $result['imported']);
+        $this->assertSame(['SCM validado', 'SCM verificado'], $savedStatuses);
+    }
 }
 

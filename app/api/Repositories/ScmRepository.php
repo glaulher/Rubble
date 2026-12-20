@@ -11,7 +11,7 @@ class ScmRepository extends BaseRepository
         $sql = "SELECT s.*, 
                        (SELECT si_res.status FROM scm_items si_res
                         WHERE si_res.scm_id = s.id AND si_res.status IS NOT NULL AND si_res.status != ''
-                        ORDER BY FIELD(si_res.status, 'SCM aprovado', 'SCM verificado', 'SCM enviado', 'SCM em aberto', 'SCM negado'), si_res.id ASC
+                        ORDER BY FIELD(si_res.status, 'SCM aprovado', 'SCM validado', 'SCM verificado', 'SCM enviado', 'SCM em aberto', 'SCM negado'), si_res.id ASC
                         LIMIT 1) as status,
                        e.equipamento, e.capacidade, e.local, e.localidade, e.mercado,
                        pv.numero_pv,
@@ -87,7 +87,7 @@ class ScmRepository extends BaseRepository
         $sql = "SELECT s.*, 
                        (SELECT si_res.status FROM scm_items si_res
                         WHERE si_res.scm_id = s.id AND si_res.status IS NOT NULL AND si_res.status != ''
-                        ORDER BY FIELD(si_res.status, 'SCM aprovado', 'SCM verificado', 'SCM enviado', 'SCM em aberto', 'SCM negado'), si_res.id ASC
+                        ORDER BY FIELD(si_res.status, 'SCM aprovado', 'SCM validado', 'SCM verificado', 'SCM enviado', 'SCM em aberto', 'SCM negado'), si_res.id ASC
                         LIMIT 1) as status,
                        e.equipamento, e.capacidade, e.local, e.localidade, e.mercado
                 FROM scm s

@@ -10,13 +10,14 @@ class ScmService
     public const DEFAULT_EXCLUDED_STATUSES = ['SCM em aberto'];
 
     private const STATUS_MAP = [
-        'GERADO'    => 'SCM aprovado',
-        'NEGADO'    => 'SCM negado',
-        'CONFERIDO' => 'SCM verificado',
-        'VALIDADO'  => 'SCM verificado',
-        'EXECUTADO' => 'SCM enviado',
-        'ABERTO'    => 'SCM em aberto',
-        'EM ABERTO' => 'SCM em aberto',
+        'GERADO'     => 'SCM aprovado',
+        'NEGADO'     => 'SCM negado',
+        'CONFERIDO'  => 'SCM verificado',
+        'VERIFICADO' => 'SCM verificado',
+        'VALIDADO'   => 'SCM validado',
+        'EXECUTADO'  => 'SCM enviado',
+        'ABERTO'     => 'SCM em aberto',
+        'EM ABERTO'  => 'SCM em aberto',
     ];
 
     private ScmRepository $repository;
@@ -252,7 +253,7 @@ class ScmService
         if (empty($itemStatuses)) {
             return $defaultStatus;
         }
-        $priorityOrder = ['SCM aprovado', 'SCM verificado', 'SCM enviado', 'SCM em aberto', 'SCM negado'];
+        $priorityOrder = ['SCM aprovado', 'SCM validado', 'SCM verificado', 'SCM enviado', 'SCM em aberto', 'SCM negado'];
         foreach ($priorityOrder as $pStatus) {
             if (in_array($pStatus, $itemStatuses, true)) {
                 return $pStatus;
