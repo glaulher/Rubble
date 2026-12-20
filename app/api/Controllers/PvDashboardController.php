@@ -33,4 +33,32 @@ class PvDashboardController
             Response::serverError($e);
         }
     }
+
+    public function cardDetails(): void
+    {
+        try {
+            $cardKey = trim((string) ($_GET['card_key'] ?? ''));
+            $periodStart = $_GET['period_start'] ?? null;
+            $periodEnd = $_GET['period_end'] ?? null;
+            $location = $_GET['location'] ?? null;
+            $dateMode = ($_GET['date_mode'] ?? 'pv') === 'scm' ? 'scm' : 'pv';
+
+            if ($cardKey === '') {
+                Response::error('Parâmetro card_key obrigatório.', 400);
+                return;
+            }
+
+            $items = $this->service->getCardDetails($cardKey, $periodStart, $periodEnd, $location, $dateMode);
+
+            Response::json([
+                'success' => true,
+                'items' => $items,
+            ]);
+        } catch (\InvalidArgumentException $e) {
+            Response::error($e->getMessage(), 400);
+            return;
+        } catch (\Throwable $e) {
+            Response::serverError($e);
+        }
+    }
 }

@@ -317,4 +317,109 @@ class PvDashboardServiceTest extends TestCase
         $this->assertSame(11, $byKey['total_scm']['scmCount']);
         $this->assertSame(7, $byKey['total_scm']['pvCount']);
     }
+
+    public function testGetCardDetailsReturnsGroupedPvRowsForFunnelAndScmModes(): void
+    {
+        $repo = $this->createMockRepo();
+        $repo->method('listFunnelItemsForCardDetails')->willReturn([
+            [
+                'pv_id' => 10,
+                'numero_pv' => '260055',
+                'local' => 'RJDQC91',
+                'lpu_origem' => 'lpu_material_chiller',
+                'numero_item' => 154,
+                'descricao_lpu' => 'PLACA',
+                'descricao' => 'PLACA',
+                'fatura' => 'lpu',
+                'scm' => '519069',
+                'status' => 'SCM aprovado',
+                'valor_total' => '6721.43',
+            ],
+            [
+                'pv_id' => 11,
+                'numero_pv' => '260095',
+                'local' => 'MESQDTC',
+                'lpu_origem' => 'lpu_material_clima',
+                'numero_item' => 49,
+                'descricao_lpu' => 'CONTATOR',
+                'descricao' => '',
+                'fatura' => 'lpu',
+                'scm' => '534847',
+                'status' => 'SCM aprovado',
+                'valor_total' => '1000.00',
+            ],
+            [
+                'pv_id' => 11,
+                'numero_pv' => '260095',
+                'local' => 'MESQDTC',
+                'lpu_origem' => 'lpu_civil',
+                'numero_item' => 710,
+                'descricao_lpu' => 'RELE',
+                'descricao' => '',
+                'fatura' => 'lpu',
+                'scm' => '534856',
+                'status' => 'SCM aprovado',
+                'valor_total' => '500.00',
+            ],
+            [
+                'pv_id' => 12,
+                'numero_pv' => '260100',
+                'local' => 'RJOEN',
+                'lpu_origem' => '',
+                'numero_item' => 0,
+                'descricao_lpu' => '',
+                'descricao' => 'Sem SCM ainda',
+                'fatura' => 'flpu',
+                'scm' => '',
+                'status' => 'Aguardando envio',
+                'valor_total' => '300.00',
+            ],
+        ]);
+        $repo->method('getScmItemsByCodes')->willReturn([]);
+
+        $service = new PvDashboardService($repo);
+
+        $approvedRows = $service->getCardDetails('scm_aprovado', null, null, null, 'pv');
+        $this->assertCount(2, $approvedRows);
+        $this->assertSame('260055', $approvedRows[0]['numero_pv']);
+        $this->assertSame('RJDQC91', $approvedRows[0]['local']);
+        $this->assertSame('519069', $approvedRows[0]['scm']);
+        $this->assertEquals(6721.43, $approvedRows[0]['valor_total']);
+
+        $this->assertSame('260095', $approvedRows[1]['numero_pv']);
+        $this->assertSame('534847, 534856', $approvedRows[1]['scm']);
+        $this->assertEquals(1500.00, $approvedRows[1]['valor_total']);
+
+        $waitingRows = $service->getCardDetails('aguardando_liberacao', null, null, null, 'pv');
+        $this->assertCount(1, $waitingRows);
+        $this->assertSame('260100', $waitingRows[0]['numero_pv']);
+        $this->assertSame('', $waitingRows[0]['scm']);
+        $this->assertEquals(300.00, $waitingRows[0]['valor_total']);
+
+        // SCM mode with shared multi-PV SCM (529689 shared across 260056 and 260057) must NOT duplicate totals
+        $repo->method('listScmLinkedRowsForCardDetails')->willReturn([
+            'scmTotals' => [
+                ['scm' => '529689', 'status_key' => 'scm aprovado', 'total_value' => '3000.00'],
+                ['scm' => '534847', 'status_key' => 'scm aprovado', 'total_value' => '1200.00'],
+                ['scm' => '534847', 'status_key' => 'scm em aberto', 'total_value' => '9999.00'],
+            ],
+            'pvWeights' => [
+                ['scm' => '529689', 'pv_id' => 20, 'numero_pv' => '260056', 'local' => 'Fornecimento', 'pv_weight' => '1000.00'],
+                ['scm' => '529689', 'pv_id' => 21, 'numero_pv' => '260057', 'local' => 'Fornecimento', 'pv_weight' => '2000.00'],
+                ['scm' => '534847', 'pv_id' => 11, 'numero_pv' => '260095', 'local' => 'MESQDTC', 'pv_weight' => '1200.00'],
+            ],
+        ]);
+
+        $scmApprovedRows = $service->getCardDetails('scm_aprovado', '2026-12-01', '2026-12-31', null, 'scm');
+        $this->assertCount(3, $scmApprovedRows);
+        $sum = array_sum(array_column($scmApprovedRows, 'valor_total'));
+        $this->assertEqualsWithDelta(4200.00, $sum, 0.01);
+
+        $this->assertSame('260057', $scmApprovedRows[0]['numero_pv']);
+        $this->assertSame('529689', $scmApprovedRows[0]['scm']);
+        $this->assertEquals(2000.00, $scmApprovedRows[0]['valor_total']);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $service->getCardDetails('invalid_card_key', null, null, null, 'pv');
+    }
 }

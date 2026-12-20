@@ -77,7 +77,14 @@ $router->addRoute('tickets', 'DELETE', fn () => (new TicketController())->delete
 $router->addRoute('dashboard', 'GET', fn () => (new DashboardController())->stats());
 
 // PV Dashboard
-$router->addRoute('pv-dashboard', 'GET', fn () => (new PvDashboardController())->stats());
+$router->addRoute('pv-dashboard', 'GET', function () {
+    $controller = new PvDashboardController();
+    if (($_GET['action'] ?? '') === 'card-details') {
+        $controller->cardDetails();
+    } else {
+        $controller->stats();
+    }
+});
 
 // OS Dashboard (Gestão de OS KPI)
 $router->addRoute('os-dashboard', 'GET', fn () => (new OsDashboardController())->stats());

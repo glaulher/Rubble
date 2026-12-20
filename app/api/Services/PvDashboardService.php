@@ -273,6 +273,224 @@ class PvDashboardService
     }
 
     /**
+     * Return PV-level detail rows for a clicked KPI card, matching the card's active date mode.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function getCardDetails(
+        string $cardKey,
+        ?string $periodStart = null,
+        ?string $periodEnd = null,
+        ?string $location = null,
+        string $dateMode = 'pv'
+    ): array {
+        $normalizedDateMode = $dateMode === 'scm' ? 'scm' : 'pv';
+
+        if ($normalizedDateMode === 'scm') {
+            $validKeys = array_merge(array_keys(self::SCM_LINKED_STATUS_GROUPS), ['total_scm']);
+            if (!in_array($cardKey, $validKeys, true)) {
+                throw new \InvalidArgumentException('Card inválido para o modo SCM.');
+            }
+            $rows = $this->repository->listScmLinkedRowsForCardDetails($periodStart, $periodEnd, $location);
+            return self::aggregateScmLinkedCardDetails($rows['scmTotals'] ?? [], $rows['pvWeights'] ?? [], $cardKey);
+        }
+
+        $validKeys = array_merge(array_keys(self::STATUS_GROUPS), ['total_geral']);
+        if (!in_array($cardKey, $validKeys, true)) {
+            throw new \InvalidArgumentException('Card inválido para o modo Funil.');
+        }
+
+        $items = $this->repository->listFunnelItemsForCardDetails($periodStart, $periodEnd, $location);
+        $scmItemsByCode = $this->loadScmItemsMap($items);
+        return self::aggregateFunnelCardDetails($items, $scmItemsByCode, $cardKey);
+    }
+
+    /**
+     * Aggregate PV funnel item rows for a clicked Funnel card, applying mixed-SCM status reconciliation.
+     *
+     * @param array<int, array<string, mixed>> $items
+     * @param array<string, array<int, array<string, mixed>>> $scmItemsByCode
+     * @return array<int, array<string, mixed>>
+     */
+    public static function aggregateFunnelCardDetails(array $items, array $scmItemsByCode, string $cardKey): array
+    {
+        $excludedLower = mb_strtolower(self::EXCLUDED_TOTAL_STATUS, 'UTF-8');
+        $allowedLower = [];
+        if ($cardKey !== 'total_geral') {
+            foreach (self::STATUS_GROUPS[$cardKey]['statuses'] ?? [] as $st) {
+                $allowedLower[] = mb_strtolower($st, 'UTF-8');
+            }
+        }
+
+        $grouped = [];
+        foreach ($items as $item) {
+            $effectiveStatus = self::resolveEffectiveFunnelStatus($item, $scmItemsByCode);
+            $statusLower = mb_strtolower(trim($effectiveStatus), 'UTF-8');
+
+            if ($cardKey === 'total_geral') {
+                if ($statusLower === $excludedLower) {
+                    continue;
+                }
+            } elseif (!in_array($statusLower, $allowedLower, true)) {
+                continue;
+            }
+
+            $pvId = (int) ($item['pv_id'] ?? 0);
+            if ($pvId <= 0) {
+                continue;
+            }
+            if (!isset($grouped[$pvId])) {
+                $grouped[$pvId] = [
+                    'pv_id' => $pvId,
+                    'numero_pv' => (string) ($item['numero_pv'] ?? ''),
+                    'local' => (string) ($item['local'] ?? ''),
+                    'scms' => [],
+                    'valor_total' => 0.0,
+                ];
+            }
+            $scm = trim((string) ($item['scm'] ?? ''));
+            if ($scm !== '') {
+                $grouped[$pvId]['scms'][$scm] = true;
+            }
+            $grouped[$pvId]['valor_total'] += (float) ($item['valor_total'] ?? 0);
+        }
+
+        return self::finalizeCardDetailRows($grouped);
+    }
+
+    /**
+     * Aggregate PV-level rows for a clicked SCM-mode card, allocating shared multi-PV SCMs proportionally.
+     *
+     * @param array<int, array<string, mixed>> $scmTotals
+     * @param array<int, array<string, mixed>> $pvWeights
+     * @return array<int, array<string, mixed>>
+     */
+    public static function aggregateScmLinkedCardDetails(array $scmTotals, array $pvWeights, string $cardKey): array
+    {
+        $excludedStatuses = ['scm em aberto', 'em aberto', 'aberto'];
+        $allowedLower = [];
+        if ($cardKey !== 'total_scm') {
+            foreach (self::SCM_LINKED_STATUS_GROUPS[$cardKey]['statuses'] ?? [] as $st) {
+                $allowedLower[] = mb_strtolower($st, 'UTF-8');
+            }
+        }
+
+        $valueByScm = [];
+        foreach ($scmTotals as $row) {
+            $scmCode = trim((string) ($row['scm'] ?? ''));
+            $statusKey = mb_strtolower(trim((string) ($row['status_key'] ?? '')), 'UTF-8');
+            if ($scmCode === '' || $statusKey === '') {
+                continue;
+            }
+            if ($cardKey === 'total_scm') {
+                if (in_array($statusKey, $excludedStatuses, true)) {
+                    continue;
+                }
+            } elseif (!in_array($statusKey, $allowedLower, true)) {
+                continue;
+            }
+            $valueByScm[$scmCode] = ($valueByScm[$scmCode] ?? 0.0) + (float) ($row['total_value'] ?? 0);
+        }
+
+        $weightsByScm = [];
+        foreach ($pvWeights as $row) {
+            $scmCode = trim((string) ($row['scm'] ?? ''));
+            if ($scmCode === '' || !array_key_exists($scmCode, $valueByScm)) {
+                continue;
+            }
+            $weightsByScm[$scmCode][] = $row;
+        }
+
+        $grouped = [];
+        foreach ($weightsByScm as $scmCode => $pvRows) {
+            $scmTotal = (float) ($valueByScm[$scmCode] ?? 0);
+            $weightSum = 0.0;
+            foreach ($pvRows as $pvRow) {
+                $weightSum += max(0.0, (float) ($pvRow['pv_weight'] ?? 0));
+            }
+            $rowCount = count($pvRows);
+
+            foreach ($pvRows as $pvRow) {
+                $pvId = (int) ($pvRow['pv_id'] ?? 0);
+                if ($pvId <= 0) {
+                    continue;
+                }
+                if (!isset($grouped[$pvId])) {
+                    $grouped[$pvId] = [
+                        'pv_id' => $pvId,
+                        'numero_pv' => (string) ($pvRow['numero_pv'] ?? ''),
+                        'local' => (string) ($pvRow['local'] ?? ''),
+                        'scms' => [],
+                        'valor_total' => 0.0,
+                    ];
+                }
+                $grouped[$pvId]['scms'][$scmCode] = true;
+                if ($weightSum > 0) {
+                    $share = $scmTotal * (max(0.0, (float) ($pvRow['pv_weight'] ?? 0)) / $weightSum);
+                } else {
+                    $share = $rowCount > 0 ? ($scmTotal / $rowCount) : 0.0;
+                }
+                $grouped[$pvId]['valor_total'] += $share;
+            }
+        }
+
+        return self::finalizeCardDetailRows($grouped);
+    }
+
+    /**
+     * @param array<string, mixed> $item
+     * @param array<string, array<int, array<string, mixed>>> $scmItemsByCode
+     */
+    private static function resolveEffectiveFunnelStatus(array $item, array $scmItemsByCode): string
+    {
+        $rawStatus = (string) ($item['status'] ?? '');
+        $scm = trim((string) ($item['scm'] ?? ''));
+        if ($scm === '' || empty($scmItemsByCode[$scm])) {
+            return $rawStatus;
+        }
+
+        $hasDenied = false;
+        foreach ($scmItemsByCode[$scm] as $scmRow) {
+            if (mb_strtolower(trim((string) ($scmRow['status'] ?? '')), 'UTF-8') === 'scm negado') {
+                $hasDenied = true;
+                break;
+            }
+        }
+        if (!$hasDenied) {
+            return $rawStatus;
+        }
+
+        return ScmService::resolvePvItemStatusFromScmItems($item, $scmItemsByCode[$scm]) ?? $rawStatus;
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $grouped
+     * @return array<int, array<string, mixed>>
+     */
+    private static function finalizeCardDetailRows(array $grouped): array
+    {
+        $result = [];
+        foreach ($grouped as $entry) {
+            $scmCodes = array_keys($entry['scms']);
+            sort($scmCodes, SORT_STRING);
+            $result[] = [
+                'pv_id' => $entry['pv_id'],
+                'numero_pv' => $entry['numero_pv'],
+                'local' => $entry['local'],
+                'scm' => implode(', ', $scmCodes),
+                'valor_total' => round((float) $entry['valor_total'], 2),
+            ];
+        }
+
+        usort($result, static function (array $a, array $b): int {
+            $cmp = $b['valor_total'] <=> $a['valor_total'];
+            return $cmp !== 0 ? $cmp : strcmp($b['numero_pv'], $a['numero_pv']);
+        });
+
+        return $result;
+    }
+
+    /**
      * Aggregate approved PV items for the dashboard detail table (LPU vs FLPU).
      *
      * @param array<int, array<string, mixed>> $rows

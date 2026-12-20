@@ -288,5 +288,14 @@ class PvDashboardTopItemsTest extends TestCase
 
         $tableItems = $this->repo->listApprovedDashboardItems('2099-12-01', '2099-12-31', 'TESTLOC_SCM', 'SCM aprovado', 'scm');
         $this->assertCount(2, $tableItems);
+
+        // Card details query in SCM mode must return the PV, site, both linked SCM numbers, and exact total
+        $service = new \App\Api\Services\PvDashboardService($this->repo);
+        $details = $service->getCardDetails('total_scm', '2099-12-01', '2099-12-31', 'TESTLOC_SCM', 'scm');
+        $this->assertCount(1, $details);
+        $this->assertSame('999820', $details[0]['numero_pv']);
+        $this->assertSame('TESTLOC_SCM', $details[0]['local']);
+        $this->assertSame('TSTSCM01, TSTSCM02', $details[0]['scm']);
+        $this->assertEqualsWithDelta(3000.00, (float) $details[0]['valor_total'], 0.01);
     }
 }
