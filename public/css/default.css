@@ -855,36 +855,44 @@ button:disabled { cursor: not-allowed; }
   background-color: #1e2536 !important;
 }
 
-#pvItemsTable thead th {
+#pvItemsTable thead th,
+#pvCardDetailTable thead th {
   color: #1e293b;
 }
 
-#pvItemsTableBody td {
+#pvItemsTableBody td,
+#pvCardDetailTableBody td {
   color: #1e293b;
 }
 
-#pvItemsTableBody tr:nth-child(even) {
+#pvItemsTableBody tr:nth-child(even),
+#pvCardDetailTableBody tr:nth-child(even) {
   background-color: #f8fafc;
 }
 
-#pvItemsTableBody tr:hover {
+#pvItemsTableBody tr:hover,
+#pvCardDetailTableBody tr:hover {
   background-color: #f0f9ff;
 }
 
-.dark #pvItemsTable thead th {
+.dark #pvItemsTable thead th,
+.dark #pvCardDetailTable thead th {
   color: #e2e8f0 !important;
   background-color: #151922 !important;
 }
 
-.dark #pvItemsTableBody td {
+.dark #pvItemsTableBody td,
+.dark #pvCardDetailTableBody td {
   color: #e2e8f0 !important;
 }
 
-.dark #pvItemsTableBody tr:nth-child(even) {
+.dark #pvItemsTableBody tr:nth-child(even),
+.dark #pvCardDetailTableBody tr:nth-child(even) {
   background-color: #161b26 !important;
 }
 
-.dark #pvItemsTableBody tr:hover {
+.dark #pvItemsTableBody tr:hover,
+.dark #pvCardDetailTableBody tr:hover {
   background-color: #1e2536 !important;
 }
 

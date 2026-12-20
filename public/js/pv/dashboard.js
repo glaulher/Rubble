@@ -1,5 +1,5 @@
 import { isDarkMode, escapeHtml } from '/public/js/core/utils.js';
-import { showToast } from '/public/js/core/dom.js';
+import { showToast, showModal, hideModal } from '/public/js/core/dom.js';
 
 export function pvBarGradient(ctx, chartArea) {
   if (!chartArea) return '#0ea5e9';
@@ -193,8 +193,173 @@ export async function initPvDashboard() {
     }
 
     setupFilterListeners();
+    setupCardDetailListeners();
   } catch (err) {
     console.error(err);
+  }
+}
+
+let lastCardDetailItems = [];
+
+export function closePvCardDetailModal() {
+  hideModal('pvCardDetailModal');
+}
+
+function renderPvCardDetailRows() {
+  const tbody = document.getElementById('pvCardDetailTableBody');
+  const tfoot = document.getElementById('pvCardDetailTableFoot');
+  const countEl = document.getElementById('pvCardDetailCount');
+  const search = (document.getElementById('pvCardDetailSearch')?.value || '').trim().toLowerCase();
+  if (!tbody) return;
+
+  const filtered = lastCardDetailItems.filter((row) => {
+    if (!search) return true;
+    const pvNum = String(row.numero_pv || '').toLowerCase();
+    const local = String(row.local || '').toLowerCase();
+    const scm = String(row.scm || '').toLowerCase();
+    return pvNum.includes(search) || local.includes(search) || scm.includes(search);
+  });
+
+  if (countEl) {
+    countEl.textContent = filtered.length === 1 ? '1 PV encontrada' : `${filtered.length} PVs encontradas`;
+  }
+
+  if (filtered.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="4" class="px-3 py-6 text-center text-slate-400">Nenhuma PV encontrada</td></tr>';
+    if (tfoot) tfoot.innerHTML = '';
+    return;
+  }
+
+  let sumTotal = 0;
+  tbody.innerHTML = filtered.map((row) => {
+    const pvNum = String(row.numero_pv || '').trim() || '—';
+    const local = String(row.local || '').trim() || '—';
+    const scm = String(row.scm || '').trim() || '—';
+    const total = parseFloat(row.valor_total || 0) || 0;
+    sumTotal += total;
+
+    return `
+      <tr class="even:bg-slate-50 hover:bg-sky-50/60 transition-colors">
+        <td class="px-3 py-2.5 whitespace-nowrap font-semibold text-slate-900">${escapeHtml(pvNum)}</td>
+        <td class="px-3 py-2.5 text-slate-800">${escapeHtml(local)}</td>
+        <td class="px-3 py-2.5 text-slate-700">${escapeHtml(scm)}</td>
+        <td class="px-3 py-2.5 whitespace-nowrap text-right font-semibold text-slate-900">R$ ${pvFormatCurrency(total)}</td>
+      </tr>
+    `;
+  }).join('');
+
+  if (tfoot) {
+    tfoot.innerHTML = `
+      <tr>
+        <td colspan="3" class="px-3 py-2.5 text-left text-slate-800">Total Geral (${filtered.length} PVs)</td>
+        <td class="px-3 py-2.5 text-right text-slate-900">R$ ${pvFormatCurrency(sumTotal)}</td>
+      </tr>
+    `;
+  }
+}
+
+export function setupCardDetailListeners() {
+  ['pvFunnelCardsGrid', 'pvScmLinkedCardsGrid'].forEach((gridId) => {
+    const grid = document.getElementById(gridId);
+    if (grid && !grid.dataset.cardClickAttached) {
+      grid.dataset.cardClickAttached = '1';
+      grid.addEventListener('click', (e) => {
+        const card = e.target.closest('[data-card-key]');
+        if (!card) return;
+        const cardKey = card.dataset.cardKey;
+        const label = card.querySelector('p')?.textContent?.trim() || cardKey;
+        const mode = gridId === 'pvScmLinkedCardsGrid' ? 'scm' : 'pv';
+        openPvCardDetailModal(cardKey, label, mode);
+      });
+    }
+  });
+
+  const closeBtn = document.getElementById('closePvCardDetailModalBtn');
+  if (closeBtn && !closeBtn.dataset.listenerAttached) {
+    closeBtn.dataset.listenerAttached = '1';
+    closeBtn.addEventListener('click', closePvCardDetailModal);
+  }
+
+  const modal = document.getElementById('pvCardDetailModal');
+  if (modal && !modal.dataset.backdropAttached) {
+    modal.dataset.backdropAttached = '1';
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) {
+        closePvCardDetailModal();
+      }
+    });
+  }
+
+  const searchInput = document.getElementById('pvCardDetailSearch');
+  if (searchInput && !searchInput.dataset.listenerAttached) {
+    searchInput.dataset.listenerAttached = '1';
+    searchInput.addEventListener('input', renderPvCardDetailRows);
+  }
+
+  if (typeof document !== 'undefined' && !document.body.dataset.pvCardDetailEscAttached) {
+    document.body.dataset.pvCardDetailEscAttached = '1';
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closePvCardDetailModal();
+      }
+    });
+  }
+}
+
+export async function openPvCardDetailModal(cardKey, cardLabel = '', explicitDateMode = null) {
+  setupCardDetailListeners();
+
+  const filters = getPvFilters();
+  const mode = explicitDateMode === 'scm' || explicitDateMode === 'pv' ? explicitDateMode : filters.date_mode;
+  const titleEl = document.getElementById('pvCardDetailTitle');
+  const subtitleEl = document.getElementById('pvCardDetailSubtitle');
+  const tbody = document.getElementById('pvCardDetailTableBody');
+  const tfoot = document.getElementById('pvCardDetailTableFoot');
+  const countEl = document.getElementById('pvCardDetailCount');
+  const searchInput = document.getElementById('pvCardDetailSearch');
+
+  if (searchInput) searchInput.value = '';
+  if (titleEl) titleEl.textContent = cardLabel ? `Detalhamento — ${cardLabel}` : 'Detalhamento do Card';
+
+  const subtitleParts = [mode === 'scm' ? 'Base: Data Efetiva SCM' : 'Base: Emissão da PV'];
+  if (filters.period_start || filters.period_end) {
+    subtitleParts.push(`Período: ${filters.period_start || '...'} até ${filters.period_end || '...'}`);
+  }
+  if (filters.location) {
+    subtitleParts.push(`Local: ${filters.location}`);
+  }
+  if (subtitleEl) subtitleEl.textContent = subtitleParts.join(' • ');
+
+  if (countEl) countEl.textContent = 'Carregando...';
+  if (tbody) tbody.innerHTML = '<tr><td colspan="4" class="px-3 py-6 text-center text-slate-400">Carregando registros...</td></tr>';
+  if (tfoot) tfoot.innerHTML = '';
+
+  showModal('pvCardDetailModal');
+
+  try {
+    const params = new URLSearchParams();
+    params.set('action', 'card-details');
+    params.set('card_key', cardKey);
+    params.set('date_mode', mode);
+    if (filters.period_start) params.set('period_start', filters.period_start);
+    if (filters.period_end) params.set('period_end', filters.period_end);
+    if (filters.location) params.set('location', filters.location);
+
+    const response = await fetch('/app/api/index.php?route=pv-dashboard&' + params.toString());
+    const json = await response.json();
+
+    if (!json.success) {
+      if (countEl) countEl.textContent = '';
+      if (tbody) tbody.innerHTML = `<tr><td colspan="4" class="px-3 py-6 text-center text-red-500">${escapeHtml(json.message || 'Erro ao carregar detalhes')}</td></tr>`;
+      return;
+    }
+
+    lastCardDetailItems = Array.isArray(json.items) ? json.items : [];
+    renderPvCardDetailRows();
+  } catch (err) {
+    console.error(err);
+    if (countEl) countEl.textContent = '';
+    if (tbody) tbody.innerHTML = '<tr><td colspan="4" class="px-3 py-6 text-center text-red-500">Erro ao carregar detalhes</td></tr>';
   }
 }
 

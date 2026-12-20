@@ -10,6 +10,7 @@ import {
   renderPvItemsTable,
   buildPvDashboardPrintHtml,
   exportPvDashboardPdf,
+  openPvCardDetailModal,
   getPvFilters,
   pvChartColors,
   pvTooltipStyle,
@@ -593,5 +594,80 @@ describe('PV Dashboard - Emissão vs Cobrança por Mês (SCM Aprovado)', () => {
     expect(printHtmlPv).toContain('Funil de PVs (por Data de Emissão)');
     expect(printHtmlPv).not.toContain('Status das PVs no SCM');
     expect(printHtmlPv).not.toContain('SCM Validado pelo Diretor');
+  });
+
+  it('opens card detail modal on card click, fetches card-details, filters safely, and closes', async () => {
+    expect(dashboardViewHtml).toContain('id="pvCardDetailModal"');
+    expect(dashboardViewHtml).toContain('id="pvCardDetailTableBody"');
+    expect(dashboardViewHtml).toContain('Nº PV');
+    expect(dashboardViewHtml).toContain('Site');
+    expect(dashboardViewHtml).toContain('Nº SCM');
+    expect(dashboardViewHtml).toContain('Valor Total');
+
+    [
+      'pvCardScmAprovado', 'pvCardAguardandoLiberacao', 'pvCardLiberadoExecucao', 'pvCardScmEnviado', 'pvCardNegados', 'pvCardTotalGeral',
+      'pvCardScmLinkedAprovado', 'pvCardScmLinkedValidado', 'pvCardScmLinkedVerificado', 'pvCardScmLinkedEnviado', 'pvCardScmLinkedNegado', 'pvCardScmLinkedTotal',
+    ].forEach((id) => {
+      const card = document.getElementById(id);
+      expect(card).not.toBeNull();
+      expect(card.dataset.cardKey).toBeTruthy();
+      expect(card.className).toContain('cursor-pointer');
+    });
+
+    const origFetch = globalThis.fetch;
+    let fetchedUrl = '';
+    globalThis.fetch = async (url) => {
+      fetchedUrl = url;
+      return {
+        ok: true,
+        json: async () => ({
+          success: true,
+          items: [
+            { pv_id: 47, numero_pv: '250102', local: 'RJOFRG', scm: '518421', valor_total: 17455.20 },
+            { pv_id: 49, numero_pv: '<img src=x onerror=alert(1)>260055', local: 'RJDQC91', scm: '', valor_total: 6721.43 },
+          ],
+        }),
+      };
+    };
+
+    try {
+      document.getElementById('filterPeriodStart').value = '2026-01-01';
+      document.getElementById('filterPeriodEnd').value = '2026-12-31';
+      document.getElementById('filterDateMode').value = 'scm';
+
+      await openPvCardDetailModal('scm_aprovado', 'SCM Concluído');
+
+      expect(fetchedUrl).toContain('route=pv-dashboard');
+      expect(fetchedUrl).toContain('action=card-details');
+      expect(fetchedUrl).toContain('card_key=scm_aprovado');
+      expect(fetchedUrl).toContain('date_mode=scm');
+
+      const modal = document.getElementById('pvCardDetailModal');
+      expect(modal.classList.contains('hidden')).toBe(false);
+      expect(document.getElementById('pvCardDetailTitle').textContent).toContain('SCM Concluído');
+
+      const tbody = document.getElementById('pvCardDetailTableBody');
+      const rows = tbody.querySelectorAll('tr');
+      expect(rows).toHaveLength(2);
+      expect(rows[0].querySelectorAll('td')[0].textContent.trim()).toBe('250102');
+      expect(rows[0].querySelectorAll('td')[1].textContent.trim()).toBe('RJOFRG');
+      expect(rows[0].querySelectorAll('td')[2].textContent.trim()).toBe('518421');
+      expect(rows[0].querySelectorAll('td')[3].textContent.trim()).toBe('R$ 17.455,20');
+
+      expect(rows[1].innerHTML).not.toContain('<img src=x');
+      expect(rows[1].querySelectorAll('td')[2].textContent.trim()).toBe('—');
+      expect(document.getElementById('pvCardDetailTableFoot').textContent).toContain('R$ 24.176,63');
+
+      const search = document.getElementById('pvCardDetailSearch');
+      search.value = 'RJOFRG';
+      search.dispatchEvent(new Event('input'));
+      expect(tbody.querySelectorAll('tr')).toHaveLength(1);
+      expect(document.getElementById('pvCardDetailTableFoot').textContent).toContain('R$ 17.455,20');
+
+      document.getElementById('closePvCardDetailModalBtn').click();
+      expect(modal.classList.contains('hidden')).toBe(true);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });
