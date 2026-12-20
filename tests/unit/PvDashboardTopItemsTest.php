@@ -297,5 +297,21 @@ class PvDashboardTopItemsTest extends TestCase
         $this->assertSame('TESTLOC_SCM', $details[0]['local']);
         $this->assertSame('TSTSCM01, TSTSCM02', $details[0]['scm']);
         $this->assertEqualsWithDelta(3000.00, (float) $details[0]['valor_total'], 0.01);
+
+        // Fornecimento PV must extract canonical site from item description in both card-details modes
+        $fornPvId = $this->insertTestPv('999821', 'Fornecimento', '2099-12-05');
+        $fornScmId = $this->insertTestScm('TSTSCM04', '2099-12-18', null, '2099-12-05');
+        $this->insertTestScmItem($fornScmId, 'FILTRO G4', 550.00, 'SCM aprovado');
+        $this->insertTestPvItemWithScm($fornPvId, 'lpu_material_clima', 'FILTRO G4', '460x460 - RJORMS - Self 01', 5, 550.00, 'TSTSCM04', 'SCM aprovado');
+
+        $funnelForn = $service->getCardDetails('scm_aprovado', '2099-12-01', '2099-12-31', null, 'pv');
+        $fornRowPv = array_values(array_filter($funnelForn, static fn ($r) => $r['numero_pv'] === '999821'));
+        $this->assertCount(1, $fornRowPv);
+        $this->assertSame('RJORMS', $fornRowPv[0]['local']);
+
+        $scmForn = $service->getCardDetails('scm_aprovado', '2099-12-01', '2099-12-31', null, 'scm');
+        $fornRowScm = array_values(array_filter($scmForn, static fn ($r) => $r['numero_pv'] === '999821'));
+        $this->assertCount(1, $fornRowScm);
+        $this->assertSame('RJORMS', $fornRowScm[0]['local']);
     }
 }

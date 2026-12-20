@@ -291,8 +291,9 @@ class PvDashboardService
             if (!in_array($cardKey, $validKeys, true)) {
                 throw new \InvalidArgumentException('Card inválido para o modo SCM.');
             }
+            $siteAliases = $this->repository->listEquipmentSiteAliases();
             $rows = $this->repository->listScmLinkedRowsForCardDetails($periodStart, $periodEnd, $location);
-            return self::aggregateScmLinkedCardDetails($rows['scmTotals'] ?? [], $rows['pvWeights'] ?? [], $cardKey);
+            return self::aggregateScmLinkedCardDetails($rows['scmTotals'] ?? [], $rows['pvWeights'] ?? [], $cardKey, $siteAliases);
         }
 
         $validKeys = array_merge(array_keys(self::STATUS_GROUPS), ['total_geral']);
@@ -300,9 +301,10 @@ class PvDashboardService
             throw new \InvalidArgumentException('Card inválido para o modo Funil.');
         }
 
+        $siteAliases = $this->repository->listEquipmentSiteAliases();
         $items = $this->repository->listFunnelItemsForCardDetails($periodStart, $periodEnd, $location);
         $scmItemsByCode = $this->loadScmItemsMap($items);
-        return self::aggregateFunnelCardDetails($items, $scmItemsByCode, $cardKey);
+        return self::aggregateFunnelCardDetails($items, $scmItemsByCode, $cardKey, $siteAliases);
     }
 
     /**
@@ -310,9 +312,10 @@ class PvDashboardService
      *
      * @param array<int, array<string, mixed>> $items
      * @param array<string, array<int, array<string, mixed>>> $scmItemsByCode
+     * @param array<int, array<string, mixed>> $siteAliases
      * @return array<int, array<string, mixed>>
      */
-    public static function aggregateFunnelCardDetails(array $items, array $scmItemsByCode, string $cardKey): array
+    public static function aggregateFunnelCardDetails(array $items, array $scmItemsByCode, string $cardKey, array $siteAliases = []): array
     {
         $excludedLower = mb_strtolower(self::EXCLUDED_TOTAL_STATUS, 'UTF-8');
         $allowedLower = [];
@@ -339,14 +342,22 @@ class PvDashboardService
             if ($pvId <= 0) {
                 continue;
             }
+            $rawLocal = trim((string) ($item['local'] ?? ''));
             if (!isset($grouped[$pvId])) {
                 $grouped[$pvId] = [
                     'pv_id' => $pvId,
                     'numero_pv' => (string) ($item['numero_pv'] ?? ''),
-                    'local' => (string) ($item['local'] ?? ''),
+                    'local' => $rawLocal,
+                    'extractedSites' => [],
                     'scms' => [],
                     'valor_total' => 0.0,
                 ];
+            }
+            if (self::isFornecimentoLocal($rawLocal)) {
+                $site = self::extractCandidateSite($item['descricao'] ?? null, null, $siteAliases);
+                if ($site !== null) {
+                    $grouped[$pvId]['extractedSites'][$site] = true;
+                }
             }
             $scm = trim((string) ($item['scm'] ?? ''));
             if ($scm !== '') {
@@ -363,9 +374,10 @@ class PvDashboardService
      *
      * @param array<int, array<string, mixed>> $scmTotals
      * @param array<int, array<string, mixed>> $pvWeights
+     * @param array<int, array<string, mixed>> $siteAliases
      * @return array<int, array<string, mixed>>
      */
-    public static function aggregateScmLinkedCardDetails(array $scmTotals, array $pvWeights, string $cardKey): array
+    public static function aggregateScmLinkedCardDetails(array $scmTotals, array $pvWeights, string $cardKey, array $siteAliases = []): array
     {
         $excludedStatuses = ['scm em aberto', 'em aberto', 'aberto'];
         $allowedLower = [];
@@ -392,41 +404,57 @@ class PvDashboardService
             $valueByScm[$scmCode] = ($valueByScm[$scmCode] ?? 0.0) + (float) ($row['total_value'] ?? 0);
         }
 
-        $weightsByScm = [];
+        $pvRowsByScm = [];
         foreach ($pvWeights as $row) {
             $scmCode = trim((string) ($row['scm'] ?? ''));
-            if ($scmCode === '' || !array_key_exists($scmCode, $valueByScm)) {
+            $pvId = (int) ($row['pv_id'] ?? 0);
+            if ($scmCode === '' || $pvId <= 0 || !array_key_exists($scmCode, $valueByScm)) {
                 continue;
             }
-            $weightsByScm[$scmCode][] = $row;
+            if (!isset($pvRowsByScm[$scmCode][$pvId])) {
+                $pvRowsByScm[$scmCode][$pvId] = [
+                    'pv_id' => $pvId,
+                    'numero_pv' => (string) ($row['numero_pv'] ?? ''),
+                    'local' => trim((string) ($row['local'] ?? '')),
+                    'extractedSites' => [],
+                    'pv_weight' => 0.0,
+                ];
+            }
+            $pvRowsByScm[$scmCode][$pvId]['pv_weight'] += max(0.0, (float) ($row['pv_weight'] ?? 0));
+            if (self::isFornecimentoLocal($pvRowsByScm[$scmCode][$pvId]['local'])) {
+                $site = self::extractCandidateSite($row['descricao'] ?? null, $row['scm_site'] ?? null, $siteAliases);
+                if ($site !== null) {
+                    $pvRowsByScm[$scmCode][$pvId]['extractedSites'][$site] = true;
+                }
+            }
         }
 
         $grouped = [];
-        foreach ($weightsByScm as $scmCode => $pvRows) {
+        foreach ($pvRowsByScm as $scmCode => $pvEntries) {
             $scmTotal = (float) ($valueByScm[$scmCode] ?? 0);
             $weightSum = 0.0;
-            foreach ($pvRows as $pvRow) {
-                $weightSum += max(0.0, (float) ($pvRow['pv_weight'] ?? 0));
+            foreach ($pvEntries as $pvEntry) {
+                $weightSum += (float) $pvEntry['pv_weight'];
             }
-            $rowCount = count($pvRows);
+            $rowCount = count($pvEntries);
 
-            foreach ($pvRows as $pvRow) {
-                $pvId = (int) ($pvRow['pv_id'] ?? 0);
-                if ($pvId <= 0) {
-                    continue;
-                }
+            foreach ($pvEntries as $pvId => $pvEntry) {
                 if (!isset($grouped[$pvId])) {
                     $grouped[$pvId] = [
                         'pv_id' => $pvId,
-                        'numero_pv' => (string) ($pvRow['numero_pv'] ?? ''),
-                        'local' => (string) ($pvRow['local'] ?? ''),
+                        'numero_pv' => $pvEntry['numero_pv'],
+                        'local' => $pvEntry['local'],
+                        'extractedSites' => [],
                         'scms' => [],
                         'valor_total' => 0.0,
                     ];
                 }
+                foreach ($pvEntry['extractedSites'] as $siteName => $_) {
+                    $grouped[$pvId]['extractedSites'][$siteName] = true;
+                }
                 $grouped[$pvId]['scms'][$scmCode] = true;
                 if ($weightSum > 0) {
-                    $share = $scmTotal * (max(0.0, (float) ($pvRow['pv_weight'] ?? 0)) / $weightSum);
+                    $share = $scmTotal * ((float) $pvEntry['pv_weight'] / $weightSum);
                 } else {
                     $share = $rowCount > 0 ? ($scmTotal / $rowCount) : 0.0;
                 }
@@ -435,6 +463,27 @@ class PvDashboardService
         }
 
         return self::finalizeCardDetailRows($grouped);
+    }
+
+    private static function isFornecimentoLocal(string $local): bool
+    {
+        return $local === '' || strcasecmp($local, 'Fornecimento') === 0;
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $siteAliases
+     */
+    private static function extractCandidateSite(?string $description, ?string $scmSite, array $siteAliases): ?string
+    {
+        $site = self::extractSiteFromDescription((string) $description, $siteAliases);
+        if ($site !== null && $site !== '') {
+            return $site;
+        }
+        $scmTrim = trim((string) $scmSite);
+        if ($scmTrim !== '' && strcasecmp($scmTrim, 'Fornecimento') !== 0) {
+            return self::extractSiteFromDescription($scmTrim, $siteAliases) ?? $scmTrim;
+        }
+        return null;
     }
 
     /**
@@ -473,10 +522,16 @@ class PvDashboardService
         foreach ($grouped as $entry) {
             $scmCodes = array_keys($entry['scms']);
             sort($scmCodes, SORT_STRING);
+            $local = $entry['local'];
+            if (!empty($entry['extractedSites'])) {
+                $sites = array_keys($entry['extractedSites']);
+                sort($sites, SORT_STRING);
+                $local = implode(', ', $sites);
+            }
             $result[] = [
                 'pv_id' => $entry['pv_id'],
                 'numero_pv' => $entry['numero_pv'],
-                'local' => $entry['local'],
+                'local' => $local,
                 'scm' => implode(', ', $scmCodes),
                 'valor_total' => round((float) $entry['valor_total'], 2),
             ];

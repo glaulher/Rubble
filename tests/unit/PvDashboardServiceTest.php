@@ -422,4 +422,62 @@ class PvDashboardServiceTest extends TestCase
         $this->expectException(\InvalidArgumentException::class);
         $service->getCardDetails('invalid_card_key', null, null, null, 'pv');
     }
+
+    public function testGetCardDetailsExtractsSiteNameForFornecimentoInBothModes(): void
+    {
+        $repo = $this->createMockRepo();
+        $repo->method('listEquipmentSiteAliases')->willReturn([
+            ['local' => 'MESQDTC', 'local_scm' => 'MESQUITA'],
+            ['local' => 'HUB BANGU - RJBGU02', 'local_scm' => 'BGU02'],
+        ]);
+        $repo->method('getScmItemsByCodes')->willReturn([]);
+        $repo->method('listFunnelItemsForCardDetails')->willReturn([
+            [
+                'pv_id' => 30,
+                'numero_pv' => '260333',
+                'local' => 'Fornecimento',
+                'lpu_origem' => 'lpu_material_clima',
+                'numero_item' => 66,
+                'descricao_lpu' => 'FILTRO G4',
+                'descricao' => '750X520X25mm - MESQUITA - WM01',
+                'fatura' => 'lpu',
+                'scm' => '541150',
+                'status' => 'SCM aprovado',
+                'valor_total' => '900.00',
+            ],
+            [
+                'pv_id' => 31,
+                'numero_pv' => '260337',
+                'local' => 'Fornecimento',
+                'lpu_origem' => '',
+                'numero_item' => 0,
+                'descricao_lpu' => '',
+                'descricao' => '30870 / ACJ SPRINGER MIDEA 20K',
+                'fatura' => 'flpu',
+                'scm' => '',
+                'status' => 'SCM aprovado',
+                'valor_total' => '500.00',
+            ],
+        ]);
+        $repo->method('listScmLinkedRowsForCardDetails')->willReturn([
+            'scmTotals' => [
+                ['scm' => '541150', 'status_key' => 'scm aprovado', 'total_value' => '900.00'],
+                ['scm' => '541151', 'status_key' => 'scm aprovado', 'total_value' => '400.00'],
+            ],
+            'pvWeights' => [
+                ['scm' => '541150', 'pv_id' => 30, 'numero_pv' => '260333', 'local' => 'Fornecimento', 'descricao' => '750X520X25mm - MESQUITA - WM01', 'scm_site' => 'MESQDTC', 'pv_weight' => '900.00'],
+                ['scm' => '541151', 'pv_id' => 32, 'numero_pv' => '260338', 'local' => 'Fornecimento', 'descricao' => 'FILTRO GENERICO', 'scm_site' => 'BGU02', 'pv_weight' => '400.00'],
+            ],
+        ]);
+
+        $service = new PvDashboardService($repo);
+
+        $funnelRows = $service->getCardDetails('scm_aprovado', null, null, null, 'pv');
+        $this->assertSame('MESQDTC', $funnelRows[0]['local']);
+        $this->assertSame('Fornecimento', $funnelRows[1]['local']);
+
+        $scmRows = $service->getCardDetails('scm_aprovado', null, null, null, 'scm');
+        $this->assertSame('MESQDTC', $scmRows[0]['local']);
+        $this->assertSame('HUB BANGU - RJBGU02', $scmRows[1]['local']);
+    }
 }

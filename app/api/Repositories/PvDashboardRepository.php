@@ -355,20 +355,16 @@ class PvDashboardRepository extends BaseRepository
 
         $pvWeightsSql = "
             SELECT pi.scm, pv.id AS pv_id, pv.numero_pv, pv.local,
-                   COALESCE(SUM(pi.valor_total), 0) AS pv_weight
+                   pi.descricao, s.site AS scm_site,
+                   COALESCE(pi.valor_total, 0) AS pv_weight
             FROM pv_item pi
             JOIN pv ON pv.id = pi.pv_id
+            JOIN scm s ON s.scm = pi.scm
             WHERE pi.scm IS NOT NULL
               AND pi.scm != ''
               {$pvLocFilter}
-              AND EXISTS (
-                  SELECT 1
-                  FROM scm s
-                  WHERE s.scm = pi.scm
-                  {$scmDateFilter}
-              )
-            GROUP BY pi.scm, pv.id, pv.numero_pv, pv.local
-            ORDER BY pv.id DESC
+              {$scmDateFilter}
+            ORDER BY pv.id DESC, pi.id ASC
         ";
         $pvWeights = $this->executePreparedQuery(
             $pvWeightsSql,
