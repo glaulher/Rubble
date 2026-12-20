@@ -4,11 +4,13 @@ import { resolve } from 'path';
 import {
   renderPvFinancialChart,
   renderPvStatusCards,
+  renderPvScmLinkedCards,
   renderPvHorizontalChart,
   renderPvParetoChart,
   renderPvItemsTable,
   buildPvDashboardPrintHtml,
   exportPvDashboardPdf,
+  getPvFilters,
   pvChartColors,
   pvTooltipStyle,
   pvFormatQuantity,
@@ -473,5 +475,79 @@ describe('PV Dashboard - Emissão vs Cobrança por Mês (SCM Aprovado)', () => {
 
     const dashboardSource = readFileSync(resolve(__dirname, '../public/js/pv/dashboard.js'), 'utf-8');
     expect(dashboardSource).toContain("addEventListener('click', exportPvDashboardPdf)");
+  });
+
+  it('renders both card group headings, 5 SCM-linked cards, aligned spark bars, and date_mode selector', () => {
+    globalThis.Chart = class {
+      constructor() {}
+      destroy() {}
+    };
+
+    expect(dashboardViewHtml).toContain('Funil de PVs (por Data de Emissão)');
+    expect(dashboardViewHtml).toContain('Status das PVs no SCM');
+    expect(dashboardViewHtml).toContain('id="filterDateMode"');
+    expect(dashboardViewHtml).toContain('value="pv"');
+    expect(dashboardViewHtml).toContain('value="scm"');
+
+    ['pvCardScmLinkedAprovado', 'pvCardScmLinkedVerificado', 'pvCardScmLinkedEnviado', 'pvCardScmLinkedNegado', 'pvCardScmLinkedTotal'].forEach((id) => {
+      expect(dashboardViewHtml).toContain(`id="${id}"`);
+    });
+
+    const cardIds = [
+      'pvCardScmAprovado', 'pvCardAguardandoLiberacao', 'pvCardLiberadoExecucao', 'pvCardScmEnviado', 'pvCardNegados', 'pvCardTotalGeral',
+      'pvCardScmLinkedAprovado', 'pvCardScmLinkedVerificado', 'pvCardScmLinkedEnviado', 'pvCardScmLinkedNegado', 'pvCardScmLinkedTotal',
+    ];
+    cardIds.forEach((id) => {
+      const cardEl = document.getElementById(id);
+      expect(cardEl).not.toBeNull();
+      expect(cardEl.innerHTML).toContain('flex flex-col h-full');
+      expect(cardEl.innerHTML).toContain('mt-auto');
+    });
+
+    expect(getPvFilters().date_mode).toBe('pv');
+    const modeSelect = document.getElementById('filterDateMode');
+    modeSelect.value = 'scm';
+    expect(getPvFilters().date_mode).toBe('scm');
+
+    renderPvScmLinkedCards({
+      scmLinkedTotalValue: 21000,
+      scmLinkedBreakdown: [
+        { key: 'scm_aprovado', label: 'Faturado', value: 15000, scmCount: 4, pvCount: 3 },
+        { key: 'scm_verificado', label: 'SCM Verificado', value: 3500, scmCount: 2, pvCount: 2 },
+        { key: 'scm_enviado', label: 'Em Análise SCM', value: 2000, scmCount: 1, pvCount: 1 },
+        { key: 'scm_negado', label: 'Negado', value: 500, scmCount: 1, pvCount: 1 },
+        { key: 'total_scm', label: 'Total postado no SCM', value: 21000, scmCount: 8, pvCount: 6 },
+      ],
+    });
+
+    expect(document.getElementById('pvScmLinkedAprovadoVal').textContent).toBe('15.000,00');
+    expect(document.getElementById('pvScmLinkedAprovadoScmCount').textContent).toBe('4');
+    expect(document.getElementById('pvScmLinkedAprovadoPvCount').textContent).toBe('3');
+    expect(document.getElementById('pvScmLinkedVerificadoVal').textContent).toBe('3.500,00');
+    expect(document.getElementById('pvScmLinkedEnviadoVal').textContent).toBe('2.000,00');
+    expect(document.getElementById('pvScmLinkedNegadoVal').textContent).toBe('500,00');
+    expect(document.getElementById('pvScmLinkedTotalVal').textContent).toBe('21.000,00');
+    expect(document.getElementById('pvCardScmLinkedVerificado').classList.contains('hidden')).toBe(false);
+
+    const printHtml = buildPvDashboardPrintHtml({
+      statusBreakdown: [{ key: 'scm_aprovado', label: 'Faturado', value: 5000, count: 5 }],
+      scmLinkedBreakdown: [
+        { key: 'scm_aprovado', label: 'Faturado', value: 15000, scmCount: 4, pvCount: 3 },
+        { key: 'scm_verificado', label: 'SCM Verificado', value: 3500, scmCount: 2, pvCount: 2 },
+        { key: 'total_scm', label: 'Total postado no SCM', value: 18500, scmCount: 6, pvCount: 5 },
+      ],
+      itemsTable: [],
+    }, {
+      isDark: false,
+      filters: { period_start: '2026-12-01', period_end: '2026-12-31', date_mode: 'scm' },
+    });
+
+    expect(printHtml).toContain('Funil de PVs (por Data de Emissão)');
+    expect(printHtml).toContain('Status das PVs no SCM');
+    expect(printHtml).toContain('SCM Verificado');
+    expect(printHtml).toContain('4 SCMs • 3 PVs');
+    expect(printHtml).toContain('display:flex;flex-direction:column');
+    expect(printHtml).toContain('margin-top:auto');
+    expect(printHtml).toContain('Base Gráficos/Tabela: Data Efetiva SCM');
   });
 });

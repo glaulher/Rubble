@@ -3,7 +3,7 @@ import { authGuard, updateUserDisplay, applyRoleVisibility, destroyTurnstile, in
 import { initHome } from '/public/js/home/home-ui.js';
 import { loadHomeForm } from '/public/js/home/form.js';
 import { loadPvForm } from '/public/js/pv/form.js';
-import { initPvDashboard } from '/public/js/pv/dashboard.js?v=16';
+import { initPvDashboard } from '/public/js/pv/dashboard.js?v=17';
 import { initPv } from '/public/js/pv/list.js?v=7';
 import { loadUserForm } from '/public/js/user/form.js';
 import { initUsers } from '/public/js/user/list.js';
@@ -33,7 +33,7 @@ import { initPublicSign } from '/public/js/termo/public-sign.js?v=33';
 import { initHoras } from '/public/js/horas/horas-ui.js?v=70';
 import { initPlantao } from '/public/js/plantao/plantao-ui.js?v=8';
 
-const VIEW_VERSION = 88;
+const VIEW_VERSION = 89;
 
 export async function loadPage(url) {
   try {

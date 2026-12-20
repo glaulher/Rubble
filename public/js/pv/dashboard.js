@@ -122,6 +122,7 @@ export function getPvFilters() {
     period_end: document.getElementById('filterPeriodEnd')?.value || '',
     location: document.getElementById('filterLocation')?.value || '',
     status_group: document.getElementById('filterStatusGroup')?.value || 'all',
+    date_mode: document.getElementById('filterDateMode')?.value === 'scm' ? 'scm' : 'pv',
   };
 }
 
@@ -141,6 +142,7 @@ export async function initPvDashboard() {
     if (filters.period_end) params.set('period_end', filters.period_end);
     if (filters.location) params.set('location', filters.location);
     if (filters.status_group && filters.status_group !== 'all') params.set('status_group', filters.status_group);
+    if (filters.date_mode && filters.date_mode !== 'pv') params.set('date_mode', filters.date_mode);
 
     const response = await fetch('/app/api/index.php?route=pv-dashboard&' + params.toString());
     const json = await response.json();
@@ -149,6 +151,7 @@ export async function initPvDashboard() {
 
     lastPvDashboardData = json;
     renderPvStatusCards(json);
+    renderPvScmLinkedCards(json);
     renderPvFinancialChart(json.financialByMonth);
     renderPvParetoChart(json.topLocations);
     renderPvHorizontalChart(
@@ -196,7 +199,7 @@ export async function initPvDashboard() {
 }
 
 export function setupFilterListeners() {
-  ['filterPeriodStart', 'filterPeriodEnd', 'filterLocation'].forEach((id) => {
+  ['filterPeriodStart', 'filterPeriodEnd', 'filterLocation', 'filterDateMode'].forEach((id) => {
     const el = document.getElementById(id);
     if (el && !el.dataset.listenerAttached) {
       el.addEventListener('change', initPvDashboard);
@@ -239,6 +242,82 @@ export function renderPvStatusCards(data) {
     if (countEl) {
       countEl.textContent = b.count;
     }
+  });
+}
+
+export function renderPvScmLinkedCards(data) {
+  lastPvDashboardData = { ...(lastPvDashboardData || {}), ...data };
+  const breakdown = data.scmLinkedBreakdown || [];
+  const totalValue = data.scmLinkedTotalValue || 1;
+
+  const cardConfig = {
+    scm_aprovado: {
+      el: 'pvCardScmLinkedAprovado',
+      valueEl: 'pvScmLinkedAprovadoVal',
+      scmCountEl: 'pvScmLinkedAprovadoScmCount',
+      pvCountEl: 'pvScmLinkedAprovadoPvCount',
+      sparkEl: 'pvSparkScmLinkedAprovado',
+      color: '#06b6d4',
+    },
+    scm_verificado: {
+      el: 'pvCardScmLinkedVerificado',
+      valueEl: 'pvScmLinkedVerificadoVal',
+      scmCountEl: 'pvScmLinkedVerificadoScmCount',
+      pvCountEl: 'pvScmLinkedVerificadoPvCount',
+      sparkEl: 'pvSparkScmLinkedVerificado',
+      color: '#0284c7',
+    },
+    scm_enviado: {
+      el: 'pvCardScmLinkedEnviado',
+      valueEl: 'pvScmLinkedEnviadoVal',
+      scmCountEl: 'pvScmLinkedEnviadoScmCount',
+      pvCountEl: 'pvScmLinkedEnviadoPvCount',
+      sparkEl: 'pvSparkScmLinkedEnviado',
+      color: '#7c3aed',
+    },
+    scm_negado: {
+      el: 'pvCardScmLinkedNegado',
+      valueEl: 'pvScmLinkedNegadoVal',
+      scmCountEl: 'pvScmLinkedNegadoScmCount',
+      pvCountEl: 'pvScmLinkedNegadoPvCount',
+      sparkEl: 'pvSparkScmLinkedNegado',
+      color: '#dc2626',
+    },
+    total_scm: {
+      el: 'pvCardScmLinkedTotal',
+      valueEl: 'pvScmLinkedTotalVal',
+      scmCountEl: 'pvScmLinkedTotalScmCount',
+      pvCountEl: 'pvScmLinkedTotalPvCount',
+      sparkEl: 'pvSparkScmLinkedTotal',
+      color: '#6366f1',
+    },
+  };
+
+  breakdown.forEach((b) => {
+    const cfg = cardConfig[b.key];
+    if (!cfg) return;
+
+    const card = document.getElementById(cfg.el);
+    if (!card) return;
+
+    const valueEl = document.getElementById(cfg.valueEl);
+    if (valueEl) {
+      valueEl.textContent = pvFormatCurrency(b.value);
+    }
+
+    const scmCountEl = document.getElementById(cfg.scmCountEl);
+    if (scmCountEl) {
+      scmCountEl.textContent = b.scmCount ?? 0;
+    }
+
+    const pvCountEl = document.getElementById(cfg.pvCountEl);
+    if (pvCountEl) {
+      pvCountEl.textContent = b.pvCount ?? 0;
+    }
+
+    card.classList.remove('hidden');
+
+    renderMiniBar(cfg.sparkEl, b.value, totalValue, cfg.color);
   });
 }
 
@@ -724,6 +803,7 @@ export function buildPvDashboardPrintHtml(data, options = {}) {
   const chartImages = options.chartImages || {};
   const generatedAt = options.generatedAt || new Date().toLocaleDateString('pt-BR');
   const breakdown = Array.isArray(data?.statusBreakdown) ? data.statusBreakdown : [];
+  const scmLinkedBreakdown = Array.isArray(data?.scmLinkedBreakdown) ? data.scmLinkedBreakdown : [];
   const items = Array.isArray(data?.itemsTable) ? data.itemsTable : [];
 
   const pageGradient = isDark
@@ -745,6 +825,9 @@ export function buildPvDashboardPrintHtml(data, options = {}) {
   if (filters.location) {
     filterParts.push(`Local: ${escapeHtml(filters.location)}`);
   }
+  if (filters.date_mode === 'scm') {
+    filterParts.push('Base Gráficos/Tabela: Data Efetiva SCM');
+  }
   const filterNote = filterParts.length > 0
     ? `<p class="sub">${filterParts.join(' &nbsp;|&nbsp; ')}</p>`
     : '<p class="sub">Todos os períodos e locais</p>';
@@ -758,20 +841,56 @@ export function buildPvDashboardPrintHtml(data, options = {}) {
     total_geral: { label: 'Total Geral (exceto canceladas)', color: isDark ? '#f1f5f9' : '#1e293b', sparkKey: 'sparkTotalGeral' },
   };
 
-  const cardsHtml = breakdown.map((b) => {
-    const meta = cardTheme[b.key];
-    if (!meta) return '';
-    const sparkSrc = chartImages[meta.sparkKey] || '';
-    const sparkImg = sparkSrc ? `<img class="spark-img" src="${sparkSrc}" alt="" />` : '';
+  const scmLinkedTheme = {
+    scm_aprovado: { label: 'Faturado', color: isDark ? '#38bdf8' : '#0891b2', sparkKey: 'sparkScmLinkedAprovado' },
+    scm_verificado: { label: 'SCM Verificado', color: isDark ? '#7dd3fc' : '#0284c7', sparkKey: 'sparkScmLinkedVerificado' },
+    scm_enviado: { label: 'Em Análise SCM', color: isDark ? '#a78bfa' : '#7c3aed', sparkKey: 'sparkScmLinkedEnviado' },
+    scm_negado: { label: 'Negado', color: isDark ? '#fca5a5' : '#dc2626', sparkKey: 'sparkScmLinkedNegado' },
+    total_scm: { label: 'Total postado no SCM', color: isDark ? '#f1f5f9' : '#1e293b', sparkKey: 'sparkScmLinkedTotal' },
+  };
+
+  const renderPrintKpiCard = (meta, value, countHtml, sparkSrc) => {
+    const sparkBlock = sparkSrc
+      ? `<div class="spark-wrap"><img class="spark-img" src="${sparkSrc}" alt="" /></div>`
+      : '<div class="spark-wrap"></div>';
     return `
       <div class="kpi-card">
         <div class="kpi-label">${escapeHtml(meta.label)}</div>
-        <div class="kpi-value" style="color:${meta.color}">R$ ${pvFormatCurrency(b.value)}</div>
-        <div class="kpi-count" style="color:${meta.color}">${escapeHtml(String(b.count ?? 0))} PVs</div>
-        ${sparkImg}
+        <div class="kpi-value" style="color:${meta.color}">R$ ${pvFormatCurrency(value)}</div>
+        <div class="kpi-count" style="color:${meta.color}">${countHtml}</div>
+        ${sparkBlock}
       </div>
     `;
+  };
+
+  const cardsHtml = breakdown.map((b) => {
+    const meta = cardTheme[b.key];
+    if (!meta) return '';
+    return renderPrintKpiCard(
+      meta,
+      b.value,
+      `${escapeHtml(String(b.count ?? 0))} PVs`,
+      chartImages[meta.sparkKey] || ''
+    );
   }).join('');
+
+  const scmLinkedCardsHtml = scmLinkedBreakdown.map((b) => {
+    const meta = scmLinkedTheme[b.key];
+    if (!meta) return '';
+    return renderPrintKpiCard(
+      meta,
+      b.value,
+      `${escapeHtml(String(b.scmCount ?? 0))} SCMs • ${escapeHtml(String(b.pvCount ?? 0))} PVs`,
+      chartImages[meta.sparkKey] || ''
+    );
+  }).join('');
+
+  const scmLinkedSectionHtml = scmLinkedCardsHtml
+    ? `
+      <div class="kpi-section-header">Status das PVs no SCM</div>
+      <div class="kpi-grid kpi-grid-5">${scmLinkedCardsHtml}</div>
+    `
+    : '';
 
   const renderChartCard = (title, imgKey, fullSpan = false) => {
     const src = chartImages[imgKey] || '';
@@ -837,12 +956,15 @@ export function buildPvDashboardPrintHtml(data, options = {}) {
     .header .sub{font-size:11px;color:#cbd5e1;margin-top:3px}
     .header .meta{text-align:right;font-size:11px;color:#cbd5e1}
     .content{padding:0 16px}
+    .kpi-section-header{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#ffffff;margin-bottom:8px}
     .kpi-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:16px;page-break-inside:avoid;break-inside:avoid}
-    .kpi-card{background:${cardBg};border:1px solid ${cardBorder};border-radius:12px;padding:12px}
+    .kpi-grid-5{grid-template-columns:repeat(5,1fr)}
+    .kpi-card{background:${cardBg};border:1px solid ${cardBorder};border-radius:12px;padding:12px;display:flex;flex-direction:column}
     .kpi-label{font-size:10px;font-weight:600;color:${textMuted};text-transform:uppercase;letter-spacing:.04em}
     .kpi-value{font-size:18px;font-weight:300;margin-top:4px}
     .kpi-count{font-size:11px;margin-top:2px}
-    .spark-img{width:100%;height:26px;object-fit:contain;margin-top:6px;display:block}
+    .spark-wrap{margin-top:auto;padding-top:6px}
+    .spark-img{width:100%;height:26px;object-fit:contain;display:block}
     .charts-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px}
     .card{background:${cardBg};border:1px solid ${cardBorder};border-radius:12px;padding:14px}
     .chart-card{page-break-inside:avoid;break-inside:avoid}
@@ -881,7 +1003,9 @@ export function buildPvDashboardPrintHtml(data, options = {}) {
       </div>
     </div>
     <div class="content">
+      <div class="kpi-section-header">Funil de PVs (por Data de Emissão)</div>
       <div class="kpi-grid">${cardsHtml}</div>
+      ${scmLinkedSectionHtml}
       <div class="charts-grid">
         ${renderChartCard('Emissão vs Cobrança por Mês (SCM Aprovado)', 'financial')}
         ${renderChartCard('Locais que mais Faturam', 'pareto')}
@@ -929,6 +1053,11 @@ export function exportPvDashboardPdf() {
     sparkScmEnviado: captureCanvasDataUrl('pvSparkScmEnviado'),
     sparkNegados: captureCanvasDataUrl('pvSparkNegados'),
     sparkTotalGeral: captureCanvasDataUrl('pvSparkTotalGeral'),
+    sparkScmLinkedAprovado: captureCanvasDataUrl('pvSparkScmLinkedAprovado'),
+    sparkScmLinkedVerificado: captureCanvasDataUrl('pvSparkScmLinkedVerificado'),
+    sparkScmLinkedEnviado: captureCanvasDataUrl('pvSparkScmLinkedEnviado'),
+    sparkScmLinkedNegado: captureCanvasDataUrl('pvSparkScmLinkedNegado'),
+    sparkScmLinkedTotal: captureCanvasDataUrl('pvSparkScmLinkedTotal'),
     financial: captureCanvasDataUrl('pvFinancialChart'),
     pareto: captureCanvasDataUrl('pvParetoChart'),
     materials: captureCanvasDataUrl('pvMaterialsChart'),
@@ -938,6 +1067,7 @@ export function exportPvDashboardPdf() {
 
   const payload = {
     statusBreakdown: lastPvDashboardData?.statusBreakdown || [],
+    scmLinkedBreakdown: lastPvDashboardData?.scmLinkedBreakdown || [],
     itemsTable: getFilteredPvItems(),
   };
 
