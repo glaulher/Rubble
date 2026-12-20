@@ -597,6 +597,10 @@ describe('PV Dashboard - Emissão vs Cobrança por Mês (SCM Aprovado)', () => {
     expect(printHtmlPv).toContain('@page{size:A4 portrait;margin:14mm 10mm}');
     expect(printHtmlPv).toContain('box-decoration-break:clone');
     expect(printHtmlPv).toContain('.content{padding:14px 16px 18px');
+    expect(printHtmlPv).toContain('.sheet{background:linear-gradient(90deg, #c026d3, #8b5cf6, #0ea5e9, #17275c);border-radius:12px;-webkit-box-decoration-break:clone;box-decoration-break:clone}');
+    expect(printHtmlPv).toContain('html,body{background:#f8fafc');
+    expect(printHtmlPv).toContain('.header{background:#0f172a;color:#ffffff;padding:14px 20px;display:flex;align-items:center;justify-content:space-between;margin-bottom:2px;border-radius:12px 12px 0 0}');
+    expect(printHtmlPv).toContain('html,body{margin:0;background:#ffffff!important}');
   });
 
   it('opens card detail modal on card click, fetches card-details, filters safely, and closes', async () => {

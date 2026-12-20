@@ -1147,9 +1147,9 @@ export function buildPvDashboardPrintHtml(data, options = {}) {
   <style>
     @page{size:A4 portrait;margin:14mm 10mm}
     *{-webkit-print-color-adjust:exact;print-color-adjust:exact;margin:0;padding:0;box-sizing:border-box}
-    html,body{background:${pageGradient};color:${textPrimary};font-family:'Inter','Segoe UI',Arial,sans-serif;min-height:100%}
-    .sheet{background:${pageGradient};border-radius:10px;overflow:hidden;-webkit-box-decoration-break:clone;box-decoration-break:clone}
-    .header{background:#0f172a;color:#ffffff;padding:14px 20px;display:flex;align-items:center;justify-content:space-between;margin-bottom:2px}
+    html,body{background:${isDark ? '#0f172a' : '#f8fafc'};color:${textPrimary};font-family:'Inter','Segoe UI',Arial,sans-serif;min-height:100%}
+    .sheet{background:${pageGradient};border-radius:12px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+    .header{background:#0f172a;color:#ffffff;padding:14px 20px;display:flex;align-items:center;justify-content:space-between;margin-bottom:2px;border-radius:12px 12px 0 0}
     .header h1{font-size:20px;font-weight:300;letter-spacing:.08em}
     .header .sub{font-size:11px;color:#cbd5e1;margin-top:3px}
     .header .meta{text-align:right;font-size:11px;color:#cbd5e1}
@@ -1184,7 +1184,7 @@ export function buildPvDashboardPrintHtml(data, options = {}) {
     .badge-lpu{background:${isDark ? 'rgba(14,165,233,0.2)' : '#e0f2fe'};color:${isDark ? '#38bdf8' : '#075985'}}
     .badge-flpu{background:${isDark ? 'rgba(217,70,239,0.2)' : '#fae8ff'};color:${isDark ? '#e879f9' : '#86198f'}}
     .empty-msg{text-align:center;padding:18px;color:${textMuted};font-size:11px}
-    @media print{html,body{margin:0}}
+    @media print{html,body{margin:0;background:#ffffff!important}}
   </style>
 </head>
 <body>
