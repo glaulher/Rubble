@@ -755,7 +755,7 @@ export function buildPvDashboardPrintHtml(data, options = {}) {
     liberado_execucao: { label: 'Liberado p/ Execução', color: isDark ? '#6ee7b7' : '#16a34a', sparkKey: 'sparkLiberadoExecucao' },
     scm_enviado: { label: 'Em Análise SCM', color: isDark ? '#a78bfa' : '#7c3aed', sparkKey: 'sparkScmEnviado' },
     negados: { label: 'Negados', color: isDark ? '#fca5a5' : '#dc2626', sparkKey: 'sparkNegados' },
-    total_geral: { label: 'Carteira Ativa (exceto canceladas)', color: isDark ? '#f1f5f9' : '#1e293b', sparkKey: 'sparkTotalGeral' },
+    total_geral: { label: 'Total Geral (exceto canceladas)', color: isDark ? '#f1f5f9' : '#1e293b', sparkKey: 'sparkTotalGeral' },
   };
 
   const cardsHtml = breakdown.map((b) => {

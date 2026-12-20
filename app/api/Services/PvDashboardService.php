@@ -129,7 +129,7 @@ class PvDashboardService
 
         $breakdown[] = [
             'key' => 'total_geral',
-            'label' => 'Carteira Ativa',
+            'label' => 'Total Geral',
             'value' => $realTotalValue,
             'count' => $realTotalCount,
             'type' => 'value',

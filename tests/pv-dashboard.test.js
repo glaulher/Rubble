@@ -120,7 +120,7 @@ describe('PV Dashboard - Emissão vs Cobrança por Mês (SCM Aprovado)', () => {
     ]);
   });
 
-  it('renders the 6 executive funnel cards without Cancelados and shows Carteira Ativa', () => {
+  it('renders the 6 executive funnel cards without Cancelados and shows Total Geral', () => {
     globalThis.Chart = class {
       constructor() {}
       destroy() {}
@@ -133,7 +133,8 @@ describe('PV Dashboard - Emissão vs Cobrança por Mês (SCM Aprovado)', () => {
     expect(dashboardViewHtml).toContain('id="pvCardNegados"');
     expect(dashboardViewHtml).toContain('id="pvCardTotalGeral"');
     expect(dashboardViewHtml).not.toContain('id="pvCardCancelados"');
-    expect(dashboardViewHtml).toContain('Carteira Ativa');
+    expect(dashboardViewHtml).toContain('Total Geral');
+    expect(dashboardViewHtml).not.toContain('Carteira Ativa');
     expect(dashboardViewHtml).toContain('exceto canceladas');
 
     renderPvStatusCards({
@@ -144,7 +145,7 @@ describe('PV Dashboard - Emissão vs Cobrança por Mês (SCM Aprovado)', () => {
         { key: 'liberado_execucao', label: 'Liberado p/ Execução', value: 1500, count: 3, type: 'value' },
         { key: 'scm_enviado', label: 'Em Análise SCM', value: 600, count: 2, type: 'value' },
         { key: 'negados', label: 'Negados', value: 900, count: 1, type: 'value' },
-        { key: 'total_geral', label: 'Carteira Ativa', value: 10000, count: 15, type: 'value' },
+        { key: 'total_geral', label: 'Total Geral', value: 10000, count: 15, type: 'value' },
       ],
     });
 
@@ -411,7 +412,7 @@ describe('PV Dashboard - Emissão vs Cobrança por Mês (SCM Aprovado)', () => {
       statusBreakdown: [
         { key: 'scm_aprovado', label: 'Faturado', value: 15000, count: 4 },
         { key: 'negados', label: 'Negados', value: 500, count: 1 },
-        { key: 'total_geral', label: 'Total Geral PVs', value: 15500, count: 5 },
+        { key: 'total_geral', label: 'Total Geral', value: 15500, count: 5 },
       ],
       itemsTable: [
         { tipo: 'LPU', numeroItem: '66', nome: 'FILTRO G4', quantidade: 10, valorUnitario: 100, valorTotal: 1000 },
@@ -438,6 +439,8 @@ describe('PV Dashboard - Emissão vs Cobrança por Mês (SCM Aprovado)', () => {
     expect(htmlLight).toContain('R$ 1.500,00');
     expect(htmlLight).not.toContain('<tfoot>');
     expect(htmlLight).toContain('<tr class="total-row">');
+    expect(htmlLight).toContain('Total Geral (exceto canceladas)');
+    expect(htmlLight).not.toContain('Carteira Ativa');
 
     const htmlDark = buildPvDashboardPrintHtml({ statusBreakdown: [], itemsTable: [] }, { isDark: true });
     expect(htmlDark).toContain('linear-gradient(90deg, #0f1117, #1c013c, #28005b)');

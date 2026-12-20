@@ -160,7 +160,7 @@ class PvDashboardBreakdownAndExtractTest extends TestCase
         $this->assertSame(900.0, $byKey['negados']['value']);
         $this->assertSame(3, $byKey['negados']['count']);
 
-        $this->assertSame('Carteira Ativa', $byKey['total_geral']['label']);
+        $this->assertSame('Total Geral', $byKey['total_geral']['label']);
         $this->assertSame(95400.0, $byKey['total_geral']['value']);
         $this->assertSame(20, $byKey['total_geral']['count']);
         $this->assertEquals(44500.0, $result['totals']['totalPrevisao']);
