@@ -1145,15 +1145,15 @@ export function buildPvDashboardPrintHtml(data, options = {}) {
   <meta charset="utf-8" />
   <title>PV Dashboard - Relatório</title>
   <style>
-    @page{size:A4 portrait;margin:8mm}
+    @page{size:A4 portrait;margin:14mm 10mm}
     *{-webkit-print-color-adjust:exact;print-color-adjust:exact;margin:0;padding:0;box-sizing:border-box}
     html,body{background:${pageGradient};color:${textPrimary};font-family:'Inter','Segoe UI',Arial,sans-serif;min-height:100%}
-    .sheet{background:${pageGradient};border-radius:10px;overflow:hidden;padding-bottom:18px}
-    .header{background:#0f172a;color:#ffffff;padding:14px 20px;display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
+    .sheet{background:${pageGradient};border-radius:10px;overflow:hidden;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+    .header{background:#0f172a;color:#ffffff;padding:14px 20px;display:flex;align-items:center;justify-content:space-between;margin-bottom:2px}
     .header h1{font-size:20px;font-weight:300;letter-spacing:.08em}
     .header .sub{font-size:11px;color:#cbd5e1;margin-top:3px}
     .header .meta{text-align:right;font-size:11px;color:#cbd5e1}
-    .content{padding:0 16px}
+    .content{padding:14px 16px 18px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
     .kpi-section-header{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#ffffff;margin-bottom:8px}
     .kpi-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:16px;page-break-inside:avoid;break-inside:avoid}
     .kpi-card{background:${cardBg};border:1px solid ${cardBorder};border-radius:12px;padding:12px;display:flex;flex-direction:column}

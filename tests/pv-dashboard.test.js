@@ -594,6 +594,9 @@ describe('PV Dashboard - Emissão vs Cobrança por Mês (SCM Aprovado)', () => {
     expect(printHtmlPv).toContain('Funil de PVs (por Data de Emissão)');
     expect(printHtmlPv).not.toContain('Status das PVs no SCM');
     expect(printHtmlPv).not.toContain('SCM Validado pelo Diretor');
+    expect(printHtmlPv).toContain('@page{size:A4 portrait;margin:14mm 10mm}');
+    expect(printHtmlPv).toContain('box-decoration-break:clone');
+    expect(printHtmlPv).toContain('.content{padding:14px 16px 18px');
   });
 
   it('opens card detail modal on card click, fetches card-details, filters safely, and closes', async () => {
