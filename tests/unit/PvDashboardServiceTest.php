@@ -35,17 +35,17 @@ class PvDashboardServiceTest extends TestCase
 
         $repo->expects($this->once())
             ->method('listApprovedLocationItems')
-            ->with(null, null, null, PvDashboardService::APPROVED_STATUS)
+            ->with(null, null, null, PvDashboardService::APPROVED_STATUS, 'pv')
             ->willReturn([]);
 
         $repo->expects($this->once())
             ->method('listApprovedDashboardItems')
-            ->with(null, null, null, PvDashboardService::APPROVED_STATUS)
+            ->with(null, null, null, PvDashboardService::APPROVED_STATUS, 'pv')
             ->willReturn([]);
 
         $repo->expects($this->once())
             ->method('listEquipmentItems')
-            ->with(null, null, null, PvDashboardService::APPROVED_STATUS)
+            ->with(null, null, null, PvDashboardService::APPROVED_STATUS, 'pv')
             ->willReturn([]);
 
         $repo->expects($this->once())
@@ -54,13 +54,18 @@ class PvDashboardServiceTest extends TestCase
 
         $repo->expects($this->once())
             ->method('topMaterials')
-            ->with(null, null, null, PvDashboardService::MATERIAL_LPU_ORIGINS, PvDashboardService::APPROVED_STATUS)
+            ->with(null, null, null, PvDashboardService::MATERIAL_LPU_ORIGINS, PvDashboardService::APPROVED_STATUS, 'pv')
             ->willReturn([]);
 
         $repo->expects($this->once())
             ->method('topServices')
-            ->with(null, null, null, PvDashboardService::SERVICE_LPU_ORIGINS, PvDashboardService::APPROVED_STATUS)
+            ->with(null, null, null, PvDashboardService::SERVICE_LPU_ORIGINS, PvDashboardService::APPROVED_STATUS, 'pv')
             ->willReturn([]);
+
+        $repo->expects($this->once())
+            ->method('scmLinkedStatusSummary')
+            ->with(null, null, null)
+            ->willReturn(['byStatus' => [], 'totals' => ['scm_count' => 0, 'pv_count' => 0, 'total_value' => 0.0]]);
 
         $service = new PvDashboardService($repo);
         $service->getStats();
@@ -210,5 +215,100 @@ class PvDashboardServiceTest extends TestCase
 
         $this->assertEquals(5, $result['totals']['totalPvCount']);
         $this->assertEquals(30000.00, $result['totals']['totalFaturado']);
+    }
+
+    public function testGetStatsBuildsScmLinkedBreakdownAndPropagatesDateMode(): void
+    {
+        $repo = $this->createMockRepo();
+        $repo->method('statusCounts')->willReturn([]);
+        $repo->method('pvByMonth')->willReturn([]);
+        $repo->method('listLocations')->willReturn([]);
+        $repo->method('totalPvCount')->willReturn(0);
+        $repo->method('totalPvValue')->willReturn(0.0);
+        $repo->method('listMixedScmItemsForDashboard')->willReturn([]);
+
+        $repo->expects($this->once())
+            ->method('financialByMonth')
+            ->with('2026-12-01', '2026-12-31', 'MESQDTC', PvDashboardService::FATURADO_STATUS, PvDashboardService::PREVISAO_EXCLUDE_STATUSES)
+            ->willReturn([]);
+
+        $repo->expects($this->once())
+            ->method('listApprovedLocationItems')
+            ->with('2026-12-01', '2026-12-31', 'MESQDTC', PvDashboardService::APPROVED_STATUS, 'scm')
+            ->willReturn([]);
+
+        $repo->expects($this->once())
+            ->method('listApprovedDashboardItems')
+            ->with('2026-12-01', '2026-12-31', 'MESQDTC', PvDashboardService::APPROVED_STATUS, 'scm')
+            ->willReturn([]);
+
+        $repo->expects($this->once())
+            ->method('listEquipmentItems')
+            ->with('2026-12-01', '2026-12-31', 'MESQDTC', PvDashboardService::APPROVED_STATUS, 'scm')
+            ->willReturn([]);
+
+        $repo->expects($this->once())
+            ->method('topMaterials')
+            ->with('2026-12-01', '2026-12-31', 'MESQDTC', PvDashboardService::MATERIAL_LPU_ORIGINS, PvDashboardService::APPROVED_STATUS, 'scm')
+            ->willReturn([]);
+
+        $repo->expects($this->once())
+            ->method('topServices')
+            ->with('2026-12-01', '2026-12-31', 'MESQDTC', PvDashboardService::SERVICE_LPU_ORIGINS, PvDashboardService::APPROVED_STATUS, 'scm')
+            ->willReturn([]);
+
+        $repo->expects($this->once())
+            ->method('scmLinkedStatusSummary')
+            ->with('2026-12-01', '2026-12-31', 'MESQDTC')
+            ->willReturn([
+                'byStatus' => [
+                    ['status' => 'SCM aprovado', 'scm_count' => 4, 'pv_count' => 3, 'total_value' => '15000.00'],
+                    ['status' => 'SCM verificado', 'scm_count' => 2, 'pv_count' => 2, 'total_value' => '3500.00'],
+                    ['status' => 'SCM enviado', 'scm_count' => 1, 'pv_count' => 1, 'total_value' => '2000.00'],
+                    ['status' => 'SCM negado', 'scm_count' => 1, 'pv_count' => 1, 'total_value' => '500.00'],
+                    ['status' => 'SCM em aberto', 'scm_count' => 9, 'pv_count' => 9, 'total_value' => '99999.00'],
+                ],
+                'totals' => [
+                    'scm_count' => 8,
+                    'pv_count' => 6,
+                    'total_value' => 21000.00,
+                ],
+            ]);
+
+        $service = new PvDashboardService($repo);
+        $result = $service->getStats('2026-12-01', '2026-12-31', 'MESQDTC', null, 'scm');
+
+        $this->assertSame('scm', $result['dateMode']);
+        $this->assertEquals(21000.00, $result['scmLinkedTotalValue']);
+        $this->assertCount(5, $result['scmLinkedBreakdown']);
+        $this->assertSame(
+            ['scm_aprovado', 'scm_verificado', 'scm_enviado', 'scm_negado', 'total_scm'],
+            array_column($result['scmLinkedBreakdown'], 'key')
+        );
+
+        $byKey = [];
+        foreach ($result['scmLinkedBreakdown'] as $card) {
+            $byKey[$card['key']] = $card;
+        }
+
+        $this->assertSame('Faturado', $byKey['scm_aprovado']['label']);
+        $this->assertEquals(15000.00, $byKey['scm_aprovado']['value']);
+        $this->assertSame(4, $byKey['scm_aprovado']['scmCount']);
+        $this->assertSame(3, $byKey['scm_aprovado']['pvCount']);
+
+        $this->assertSame('SCM Verificado', $byKey['scm_verificado']['label']);
+        $this->assertEquals(3500.00, $byKey['scm_verificado']['value']);
+        $this->assertSame(2, $byKey['scm_verificado']['scmCount']);
+
+        $this->assertSame('Em Análise SCM', $byKey['scm_enviado']['label']);
+        $this->assertEquals(2000.00, $byKey['scm_enviado']['value']);
+
+        $this->assertSame('Negado', $byKey['scm_negado']['label']);
+        $this->assertEquals(500.00, $byKey['scm_negado']['value']);
+
+        $this->assertSame('Total postado no SCM', $byKey['total_scm']['label']);
+        $this->assertEquals(21000.00, $byKey['total_scm']['value']);
+        $this->assertSame(8, $byKey['total_scm']['scmCount']);
+        $this->assertSame(6, $byKey['total_scm']['pvCount']);
     }
 }

@@ -49,14 +49,36 @@ class PvDashboardService
         ],
     ];
 
+    private const SCM_LINKED_STATUS_GROUPS = [
+        'scm_aprovado' => [
+            'label' => 'Faturado',
+            'statuses' => ['SCM aprovado'],
+        ],
+        'scm_verificado' => [
+            'label' => 'SCM Verificado',
+            'statuses' => ['SCM verificado'],
+        ],
+        'scm_enviado' => [
+            'label' => 'Em Análise SCM',
+            'statuses' => ['SCM enviado'],
+        ],
+        'scm_negado' => [
+            'label' => 'Negado',
+            'statuses' => ['SCM negado'],
+        ],
+    ];
+
     public function __construct(?PvDashboardRepository $repository = null)
     {
         $this->repository = $repository ?? new PvDashboardRepository();
     }
 
-    public function getStats(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null, ?string $statusGroup = null): array
+    public function getStats(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null, ?string $statusGroup = null, string $dateMode = 'pv'): array
     {
+        $normalizedDateMode = $dateMode === 'scm' ? 'scm' : 'pv';
+
         $statusCounts = $this->repository->statusCounts($periodStart, $periodEnd, $location);
+        $scmLinkedSummary = $this->repository->scmLinkedStatusSummary($periodStart, $periodEnd, $location);
         $financialByMonth = $this->repository->financialByMonth(
             $periodStart, $periodEnd, $location,
             self::FATURADO_STATUS, self::PREVISAO_EXCLUDE_STATUSES
@@ -64,27 +86,36 @@ class PvDashboardService
         $siteAliases = $this->repository->listEquipmentSiteAliases();
         $locationItems = $this->repository->listApprovedLocationItems(
             $periodStart, $periodEnd, $location,
-            self::APPROVED_STATUS
+            self::APPROVED_STATUS, $normalizedDateMode
         );
-        $mixedScmItems = $this->repository->listMixedScmItemsForDashboard($periodStart, $periodEnd, $location);
+        $mixedScmItems = $this->repository->listMixedScmItemsForDashboard($periodStart, $periodEnd, $location, 'pv');
+        $mixedScmChartItems = $normalizedDateMode === 'scm'
+            ? $this->repository->listMixedScmItemsForDashboard($periodStart, $periodEnd, $location, 'scm')
+            : $mixedScmItems;
         $equipmentItems = $this->repository->listEquipmentItems(
             $periodStart, $periodEnd, $location,
-            self::APPROVED_STATUS
+            self::APPROVED_STATUS, $normalizedDateMode
         );
         $approvedDashboardItems = $this->repository->listApprovedDashboardItems(
             $periodStart, $periodEnd, $location,
-            self::APPROVED_STATUS
+            self::APPROVED_STATUS, $normalizedDateMode
         );
-        $scmItemsByCode = $this->loadScmItemsMap(array_merge($mixedScmItems, $locationItems, $equipmentItems, $approvedDashboardItems));
+        $scmItemsByCode = $this->loadScmItemsMap(array_merge(
+            $mixedScmItems,
+            $mixedScmChartItems,
+            $locationItems,
+            $equipmentItems,
+            $approvedDashboardItems
+        ));
         $locationItems = self::filterApprovedItems($locationItems, $scmItemsByCode);
         $topLocations = self::aggregateTopLocations($locationItems, $siteAliases, 10, $location);
         $topMaterials = $this->repository->topMaterials(
             $periodStart, $periodEnd, $location,
-            self::MATERIAL_LPU_ORIGINS, self::APPROVED_STATUS
+            self::MATERIAL_LPU_ORIGINS, self::APPROVED_STATUS, $normalizedDateMode
         );
         $topServices = $this->repository->topServices(
             $periodStart, $periodEnd, $location,
-            self::SERVICE_LPU_ORIGINS, self::APPROVED_STATUS
+            self::SERVICE_LPU_ORIGINS, self::APPROVED_STATUS, $normalizedDateMode
         );
         $equipmentItems = self::filterApprovedItems($equipmentItems, $scmItemsByCode);
         $topEquipment = self::aggregateTopEquipment($equipmentItems, $siteAliases, 10, $location);
@@ -104,7 +135,19 @@ class PvDashboardService
             ];
         }
 
-        self::reconcileMixedScmStats($mixedScmItems, $scmItemsByCode, $statusMap, $financialByMonth, $topMaterials, $topServices);
+        if ($normalizedDateMode === 'scm') {
+            $unusedMaterials = [];
+            $unusedServices = [];
+            $unusedStatusMap = $statusMap;
+            $unusedFinancial = [];
+            self::reconcileMixedScmStats($mixedScmItems, $scmItemsByCode, $statusMap, $financialByMonth, $unusedMaterials, $unusedServices);
+            self::reconcileMixedScmStats($mixedScmChartItems, $scmItemsByCode, $unusedStatusMap, $unusedFinancial, $topMaterials, $topServices);
+        } else {
+            self::reconcileMixedScmStats($mixedScmItems, $scmItemsByCode, $statusMap, $financialByMonth, $topMaterials, $topServices);
+        }
+
+        $scmLinkedBreakdown = self::buildScmLinkedBreakdown($scmLinkedSummary);
+        $scmLinkedTotalValue = (float) ($scmLinkedSummary['totals']['total_value'] ?? 0);
 
         $breakdown = [];
 
@@ -149,6 +192,9 @@ class PvDashboardService
             'statusBreakdown' => $breakdown,
             'statusTotalPvCount' => $realTotalCount,
             'statusTotalValue' => $realTotalValue,
+            'scmLinkedBreakdown' => $scmLinkedBreakdown,
+            'scmLinkedTotalValue' => $scmLinkedTotalValue,
+            'dateMode' => $normalizedDateMode,
             'totals' => [
                 'totalPvCount' => $realTotalCount,
                 'totalFaturado' => $totalFaturado,
@@ -163,6 +209,63 @@ class PvDashboardService
             'locations' => $locations,
             'itemsTable' => $itemsTable,
         ];
+    }
+
+    /**
+     * Build card breakdown for PV-linked SCM records grouped by SCM item status.
+     *
+     * @param array<string, mixed> $summary
+     * @return array<int, array<string, mixed>>
+     */
+    public static function buildScmLinkedBreakdown(array $summary): array
+    {
+        $byStatus = [];
+        foreach ($summary['byStatus'] ?? [] as $row) {
+            $key = mb_strtolower(trim((string) ($row['status'] ?? '')), 'UTF-8');
+            if ($key === '') {
+                continue;
+            }
+            $byStatus[$key] = [
+                'value' => (float) ($row['total_value'] ?? 0),
+                'scmCount' => (int) ($row['scm_count'] ?? 0),
+                'pvCount' => (int) ($row['pv_count'] ?? 0),
+            ];
+        }
+
+        $breakdown = [];
+        foreach (self::SCM_LINKED_STATUS_GROUPS as $key => $group) {
+            $value = 0.0;
+            $scmCount = 0;
+            $pvCount = 0;
+            foreach ($group['statuses'] as $statusName) {
+                $lookup = mb_strtolower($statusName, 'UTF-8');
+                if (isset($byStatus[$lookup])) {
+                    $value += $byStatus[$lookup]['value'];
+                    $scmCount += $byStatus[$lookup]['scmCount'];
+                    $pvCount += $byStatus[$lookup]['pvCount'];
+                }
+            }
+            $breakdown[] = [
+                'key' => $key,
+                'label' => $group['label'],
+                'value' => round($value, 2),
+                'scmCount' => $scmCount,
+                'pvCount' => $pvCount,
+                'type' => 'value',
+            ];
+        }
+
+        $totals = $summary['totals'] ?? [];
+        $breakdown[] = [
+            'key' => 'total_scm',
+            'label' => 'Total postado no SCM',
+            'value' => round((float) ($totals['total_value'] ?? 0), 2),
+            'scmCount' => (int) ($totals['scm_count'] ?? 0),
+            'pvCount' => (int) ($totals['pv_count'] ?? 0),
+            'type' => 'value',
+        ];
+
+        return $breakdown;
     }
 
     /**

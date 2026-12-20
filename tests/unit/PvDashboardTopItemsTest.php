@@ -173,4 +173,118 @@ class PvDashboardTopItemsTest extends TestCase
         $this->assertSame(1, $count);
         $this->assertEqualsWithDelta(1200.00, $value, 0.01);
     }
+
+    private function insertTestScm(
+        string $scmCode,
+        ?string $dataValidacao,
+        ?string $dataExecucao,
+        ?string $data
+    ): int {
+        $stmt = $this->conn->prepare(
+            "INSERT INTO scm (scm, data, data_execucao, data_validacao, site) VALUES (?, ?, ?, ?, 'TESTLOC_SCM')"
+        );
+        $stmt->bind_param('ssss', $scmCode, $data, $dataExecucao, $dataValidacao);
+        $stmt->execute();
+        $id = (int) $stmt->insert_id;
+        $stmt->close();
+        return $id;
+    }
+
+    private function insertTestScmItem(int $scmId, string $servico, float $subtotal, string $status): void
+    {
+        $stmt = $this->conn->prepare(
+            "INSERT INTO scm_items (scm_id, servico, unidade, valor, qtde_execucao, subtotal_execucao, status)
+             VALUES (?, ?, 'UN', ?, 1.000, ?, ?)"
+        );
+        $stmt->bind_param('isdds', $scmId, $servico, $subtotal, $subtotal, $status);
+        $stmt->execute();
+        $stmt->close();
+    }
+
+    private function insertTestPvItemWithScm(
+        int $pvId,
+        string $lpuOrigem,
+        string $descricaoLpu,
+        string $descricao,
+        float $quantidade,
+        float $valorTotal,
+        string $scmCode,
+        string $status = 'SCM aprovado'
+    ): void {
+        $stmt = $this->conn->prepare(
+            "INSERT INTO pv_item (pv_id, lpu_origem, descricao_lpu, descricao, quantidade, valor_total, fatura, scm, status)
+             VALUES (?, ?, ?, ?, ?, ?, 'lpu', ?, ?)"
+        );
+        $stmt->bind_param('isssddss', $pvId, $lpuOrigem, $descricaoLpu, $descricao, $quantidade, $valorTotal, $scmCode, $status);
+        $stmt->execute();
+        $stmt->close();
+    }
+
+    public function testScmLinkedStatusSummaryAvoidsJoinMultiplicationAndFiltersByEffectiveScmDate(): void
+    {
+        $equipId = $this->insertTestEquipment('TESTLOC_SCM', 'SELF SCM 01');
+        // PV created in May 2099, SCM validated in December 2099
+        $pvId = $this->insertTestPv('999820', 'TESTLOC_SCM', '2099-05-10', $equipId);
+
+        $scm1 = $this->insertTestScm('TSTSCM01', '2099-12-10', '2099-11-20', '2099-11-01');
+        $this->insertTestScmItem($scm1, 'SERVICO APROVADO', 1000.00, 'SCM aprovado');
+        $this->insertTestScmItem($scm1, 'SERVICO VERIFICADO', 400.00, 'SCM verificado');
+        $this->insertTestScmItem($scm1, 'SERVICO NEGADO', 250.00, 'SCM negado');
+        $this->insertTestScmItem($scm1, 'SERVICO EM ABERTO', 9000.00, 'SCM em aberto');
+
+        // Two pv_item rows referencing TSTSCM01 — must NOT multiply subtotal_execucao by 2!
+        $this->insertTestPvItemWithScm($pvId, 'lpu_material_clima', 'FILTRO SCM DEC', 'Desc 1', 3, 600.00, 'TSTSCM01', 'SCM aprovado');
+        $this->insertTestPvItemWithScm($pvId, 'lpu_servico_clima', 'INSTALACAO SCM DEC', 'Desc 2', 1, 1050.00, 'TSTSCM01', 'SCM aprovado');
+
+        // Second linked SCM using fallback to data_execucao (data_validacao is null) in Dec 2099
+        $scm2 = $this->insertTestScm('TSTSCM02', null, '2099-12-20', '2099-10-05');
+        $this->insertTestScmItem($scm2, 'SERVICO ENVIADO', 750.00, 'SCM enviado');
+        $this->insertTestPvItemWithScm($pvId, 'lpu_servico_clima', 'LIMPEZA SCM DEC', 'Desc 3', 1, 750.00, 'TSTSCM02', 'SCM enviado');
+
+        // Unlinked SCM in Dec 2099 (must be ignored)
+        $scmUnlinked = $this->insertTestScm('TSTSCM99', '2099-12-15', null, '2099-12-01');
+        $this->insertTestScmItem($scmUnlinked, 'SEM PV', 5000.00, 'SCM aprovado');
+
+        // Linked SCM in Nov 2099 (must be ignored for Dec filter)
+        $scmNov = $this->insertTestScm('TSTSCM03', '2099-11-15', null, '2099-11-01');
+        $this->insertTestScmItem($scmNov, 'NOVEMBRO', 3000.00, 'SCM aprovado');
+        $this->insertTestPvItemWithScm($pvId, 'lpu_material_clima', 'FILTRO NOV', 'Desc Nov', 2, 3000.00, 'TSTSCM03', 'SCM aprovado');
+
+        $summary = $this->repo->scmLinkedStatusSummary('2099-12-01', '2099-12-31', 'TESTLOC_SCM');
+
+        $byStatus = [];
+        foreach ($summary['byStatus'] as $row) {
+            $byStatus[$row['status']] = $row;
+        }
+
+        $this->assertEqualsWithDelta(1000.00, (float) $byStatus['scm aprovado']['total_value'], 0.01);
+        $this->assertSame(1, (int) $byStatus['scm aprovado']['scm_count']);
+        $this->assertSame(1, (int) $byStatus['scm aprovado']['pv_count']);
+
+        $this->assertEqualsWithDelta(400.00, (float) $byStatus['scm verificado']['total_value'], 0.01);
+        $this->assertEqualsWithDelta(750.00, (float) $byStatus['scm enviado']['total_value'], 0.01);
+        $this->assertEqualsWithDelta(250.00, (float) $byStatus['scm negado']['total_value'], 0.01);
+
+        $this->assertEqualsWithDelta(2400.00, (float) $summary['totals']['total_value'], 0.01);
+        $this->assertSame(2, (int) $summary['totals']['scm_count']);
+        $this->assertSame(1, (int) $summary['totals']['pv_count']);
+
+        // When filtering charts/table by dateMode='scm' in Dec 2099, the May PV's Dec-validated items must appear!
+        $materials = $this->repo->topMaterials('2099-12-01', '2099-12-31', 'TESTLOC_SCM', ['lpu_material_clima'], 'SCM aprovado', 'scm');
+        $this->assertCount(1, $materials);
+        $this->assertSame('FILTRO SCM DEC', $materials[0]['descricao_lpu']);
+
+        $services = $this->repo->topServices('2099-12-01', '2099-12-31', 'TESTLOC_SCM', ['lpu_servico_clima'], 'SCM aprovado', 'scm');
+        $this->assertCount(1, $services);
+        $this->assertSame('INSTALACAO SCM DEC', $services[0]['descricao_lpu']);
+
+        $locItems = $this->repo->listApprovedLocationItems('2099-12-01', '2099-12-31', 'TESTLOC_SCM', 'SCM aprovado', 'scm');
+        $this->assertCount(2, $locItems);
+
+        $eqItems = $this->repo->listEquipmentItems('2099-12-01', '2099-12-31', 'TESTLOC_SCM', 'SCM aprovado', 'scm');
+        $this->assertCount(2, $eqItems);
+
+        $tableItems = $this->repo->listApprovedDashboardItems('2099-12-01', '2099-12-31', 'TESTLOC_SCM', 'SCM aprovado', 'scm');
+        $this->assertCount(2, $tableItems);
+    }
 }

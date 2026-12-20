@@ -21,8 +21,9 @@ class PvDashboardController
             $periodEnd = $_GET['period_end'] ?? null;
             $location = $_GET['location'] ?? null;
             $statusGroup = $_GET['status_group'] ?? null;
+            $dateMode = ($_GET['date_mode'] ?? 'pv') === 'scm' ? 'scm' : 'pv';
 
-            $data = $this->service->getStats($periodStart, $periodEnd, $location, $statusGroup);
+            $data = $this->service->getStats($periodStart, $periodEnd, $location, $statusGroup, $dateMode);
 
             Response::json([
                 'success' => true,

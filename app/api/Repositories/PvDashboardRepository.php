@@ -143,15 +143,175 @@ class PvDashboardRepository extends BaseRepository
         return $result->fetch_all(MYSQLI_ASSOC);
     }
 
-    public function listApprovedLocationItems(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null, string $approvedStatus = 'SCM aprovado'): array
+    private function buildLocationFilter(?string $location): array
     {
+        if ($location === null || $location === '') {
+            return ['', [], ''];
+        }
+        return ['AND pv.local = ?', [$location], 's'];
+    }
+
+    private function buildScmEffectiveDateConditions(?string $periodStart, ?string $periodEnd, bool $requireLinkedCode = false): array
+    {
+        $conditions = [];
+        $params = [];
+        $types = '';
+
+        if ($requireLinkedCode) {
+            $conditions[] = "pi.scm IS NOT NULL";
+            $conditions[] = "pi.scm != ''";
+        }
+        if ($periodStart !== null && $periodStart !== '') {
+            $conditions[] = 'COALESCE(s.data_validacao, s.data_execucao, s.data) >= ?';
+            $params[] = $periodStart;
+            $types .= 's';
+        }
+        if ($periodEnd !== null && $periodEnd !== '') {
+            $conditions[] = 'COALESCE(s.data_validacao, s.data_execucao, s.data) <= ?';
+            $params[] = $periodEnd;
+            $types .= 's';
+        }
+
+        $clause = $conditions ? 'AND ' . implode(' AND ', $conditions) : '';
+        return [$clause, $params, $types];
+    }
+
+    private function buildChartDateJoinAndFilter(?string $periodStart, ?string $periodEnd, string $dateMode = 'pv'): array
+    {
+        if ($dateMode === 'scm') {
+            [$dateFilter, $dateParams, $dateTypes] = $this->buildScmEffectiveDateConditions($periodStart, $periodEnd, true);
+            return ['JOIN scm s ON s.scm = pi.scm', $dateFilter, $dateParams, $dateTypes];
+        }
+
         [$dateFilter, $dateParams, $dateTypes] = $this->buildFilterParamsWithoutLocation($periodStart, $periodEnd);
+        return ['', $dateFilter, $dateParams, $dateTypes];
+    }
+
+    public function scmLinkedStatusSummary(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null): array
+    {
+        [$scmDateFilter, $scmDateParams, $scmDateTypes] = $this->buildScmEffectiveDateConditions($periodStart, $periodEnd, false);
+        [$pvLocFilter, $pvLocParams, $pvLocTypes] = $this->buildLocationFilter($location);
+
+        $valueSql = "
+            SELECT LOWER(TRIM(COALESCE(si.status, ''))) AS status_key,
+                   COUNT(DISTINCT s.id) AS scm_count,
+                   COALESCE(SUM(si.subtotal_execucao), 0) AS total_value
+            FROM scm s
+            JOIN scm_items si ON si.scm_id = s.id
+            WHERE EXISTS (
+                SELECT 1
+                FROM pv_item pi
+                JOIN pv ON pv.id = pi.pv_id
+                WHERE pi.scm = s.scm
+                  AND pi.scm IS NOT NULL
+                  AND pi.scm != ''
+                  {$pvLocFilter}
+            )
+            {$scmDateFilter}
+            GROUP BY LOWER(TRIM(COALESCE(si.status, '')))
+        ";
+        $valueRows = $this->executePreparedQuery(
+            $valueSql,
+            array_merge($pvLocParams, $scmDateParams),
+            $pvLocTypes . $scmDateTypes
+        )->fetch_all(MYSQLI_ASSOC);
+
+        $pvCountSql = "
+            SELECT LOWER(TRIM(COALESCE(si.status, ''))) AS status_key,
+                   COUNT(DISTINCT pi.pv_id) AS pv_count
+            FROM scm s
+            JOIN scm_items si ON si.scm_id = s.id
+            JOIN pv_item pi ON pi.scm = s.scm
+            JOIN pv ON pv.id = pi.pv_id
+            WHERE pi.scm IS NOT NULL
+              AND pi.scm != ''
+              {$pvLocFilter}
+              {$scmDateFilter}
+            GROUP BY LOWER(TRIM(COALESCE(si.status, '')))
+        ";
+        $pvCountRows = $this->executePreparedQuery(
+            $pvCountSql,
+            array_merge($pvLocParams, $scmDateParams),
+            $pvLocTypes . $scmDateTypes
+        )->fetch_all(MYSQLI_ASSOC);
+
+        $pvCountByStatus = [];
+        foreach ($pvCountRows as $row) {
+            $pvCountByStatus[(string) ($row['status_key'] ?? '')] = (int) ($row['pv_count'] ?? 0);
+        }
+
+        $byStatus = [];
+        foreach ($valueRows as $row) {
+            $key = (string) ($row['status_key'] ?? '');
+            $byStatus[] = [
+                'status' => $key,
+                'scm_count' => (int) ($row['scm_count'] ?? 0),
+                'pv_count' => $pvCountByStatus[$key] ?? 0,
+                'total_value' => (float) ($row['total_value'] ?? 0),
+            ];
+        }
+
+        $totalValueSql = "
+            SELECT COUNT(DISTINCT s.id) AS scm_count,
+                   COALESCE(SUM(si.subtotal_execucao), 0) AS total_value
+            FROM scm s
+            JOIN scm_items si ON si.scm_id = s.id
+            WHERE EXISTS (
+                SELECT 1
+                FROM pv_item pi
+                JOIN pv ON pv.id = pi.pv_id
+                WHERE pi.scm = s.scm
+                  AND pi.scm IS NOT NULL
+                  AND pi.scm != ''
+                  {$pvLocFilter}
+            )
+            AND LOWER(TRIM(COALESCE(si.status, ''))) != 'scm em aberto'
+            {$scmDateFilter}
+        ";
+        $totalValueRow = $this->executePreparedQuery(
+            $totalValueSql,
+            array_merge($pvLocParams, $scmDateParams),
+            $pvLocTypes . $scmDateTypes
+        )->fetch_assoc() ?: [];
+
+        $totalPvSql = "
+            SELECT COUNT(DISTINCT pi.pv_id) AS pv_count
+            FROM scm s
+            JOIN scm_items si ON si.scm_id = s.id
+            JOIN pv_item pi ON pi.scm = s.scm
+            JOIN pv ON pv.id = pi.pv_id
+            WHERE pi.scm IS NOT NULL
+              AND pi.scm != ''
+              AND LOWER(TRIM(COALESCE(si.status, ''))) != 'scm em aberto'
+              {$pvLocFilter}
+              {$scmDateFilter}
+        ";
+        $totalPvRow = $this->executePreparedQuery(
+            $totalPvSql,
+            array_merge($pvLocParams, $scmDateParams),
+            $pvLocTypes . $scmDateTypes
+        )->fetch_assoc() ?: [];
+
+        return [
+            'byStatus' => $byStatus,
+            'totals' => [
+                'scm_count' => (int) ($totalValueRow['scm_count'] ?? 0),
+                'pv_count' => (int) ($totalPvRow['pv_count'] ?? 0),
+                'total_value' => (float) ($totalValueRow['total_value'] ?? 0),
+            ],
+        ];
+    }
+
+    public function listApprovedLocationItems(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null, string $approvedStatus = 'SCM aprovado', string $dateMode = 'pv'): array
+    {
+        [$scmJoin, $dateFilter, $dateParams, $dateTypes] = $this->buildChartDateJoinAndFilter($periodStart, $periodEnd, $dateMode);
         [$locFilter, $locParams, $locTypes] = $this->buildLocationOrFornecimentoFilter($location);
 
         $sql = "
             SELECT pv.id as pv_id, pv.local, pi.lpu_origem, pi.numero_item, pi.descricao_lpu, pi.descricao, pi.fatura, pi.valor_total, pi.scm, pi.status
             FROM pv
             JOIN pv_item pi ON pi.pv_id = pv.id
+            {$scmJoin}
             WHERE pi.status = ? {$dateFilter} {$locFilter}
         ";
 
@@ -161,45 +321,49 @@ class PvDashboardRepository extends BaseRepository
         return $result->fetch_all(MYSQLI_ASSOC);
     }
 
-    public function listApprovedDashboardItems(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null, string $approvedStatus = 'SCM aprovado'): array
+    public function listApprovedDashboardItems(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null, string $approvedStatus = 'SCM aprovado', string $dateMode = 'pv'): array
     {
-        [$filter, $params, $types] = $this->buildFilterParams($periodStart, $periodEnd, $location);
+        [$scmJoin, $dateFilter, $dateParams, $dateTypes] = $this->buildChartDateJoinAndFilter($periodStart, $periodEnd, $dateMode);
+        [$locFilter, $locParams, $locTypes] = $this->buildLocationFilter($location);
 
         $sql = "
             SELECT pv.id as pv_id, pi.lpu_origem, pi.numero_item, pi.descricao_lpu, pi.descricao,
                    pi.fatura, pi.quantidade, pi.valor, pi.valor_total, pi.scm, pi.status
             FROM pv_item pi
             JOIN pv ON pv.id = pi.pv_id
-            WHERE pi.status = ? {$filter}
+            {$scmJoin}
+            WHERE pi.status = ? {$dateFilter} {$locFilter}
         ";
 
-        $allParams = array_merge([$approvedStatus], $params);
-        $allTypes = 's' . $types;
+        $allParams = array_merge([$approvedStatus], $dateParams, $locParams);
+        $allTypes = 's' . $dateTypes . $locTypes;
         $result = $this->executePreparedQuery($sql, $allParams, $allTypes);
         return $result->fetch_all(MYSQLI_ASSOC);
     }
 
-    public function listMixedScmItemsForDashboard(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null): array
+    public function listMixedScmItemsForDashboard(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null, string $dateMode = 'pv'): array
     {
-        [$filter, $params, $types] = $this->buildFilterParams($periodStart, $periodEnd, $location);
+        [$scmJoin, $dateFilter, $dateParams, $dateTypes] = $this->buildChartDateJoinAndFilter($periodStart, $periodEnd, $dateMode);
+        [$locFilter, $locParams, $locTypes] = $this->buildLocationFilter($location);
 
         $sql = "
             SELECT pv.id as pv_id, pv.data, pv.ciclo, pi.lpu_origem, pi.numero_item, pi.descricao_lpu, pi.descricao, pi.fatura, pi.quantidade, pi.valor_total, pi.scm, pi.status
             FROM pv
             JOIN pv_item pi ON pi.pv_id = pv.id
+            {$scmJoin}
             WHERE EXISTS (
                 SELECT 1
                 FROM pv_item pi_m
-                JOIN scm s ON s.scm = pi_m.scm
-                JOIN scm_items si ON si.scm_id = s.id
+                JOIN scm sm ON sm.scm = pi_m.scm
+                JOIN scm_items si ON si.scm_id = sm.id
                 WHERE pi_m.pv_id = pv.id
                   AND pi_m.scm IS NOT NULL
                   AND pi_m.scm != ''
                   AND si.status = 'SCM negado'
-            ) {$filter}
+            ) {$dateFilter} {$locFilter}
         ";
 
-        $result = $this->executePreparedQuery($sql, $params, $types);
+        $result = $this->executePreparedQuery($sql, array_merge($dateParams, $locParams), $dateTypes . $locTypes);
         return $result->fetch_all(MYSQLI_ASSOC);
     }
 
@@ -242,9 +406,9 @@ class PvDashboardRepository extends BaseRepository
         return $grouped;
     }
 
-    public function listEquipmentItems(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null, string $approvedStatus = 'SCM aprovado'): array
+    public function listEquipmentItems(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null, string $approvedStatus = 'SCM aprovado', string $dateMode = 'pv'): array
     {
-        [$dateFilter, $dateParams, $dateTypes] = $this->buildFilterParamsWithoutLocation($periodStart, $periodEnd);
+        [$scmJoin, $dateFilter, $dateParams, $dateTypes] = $this->buildChartDateJoinAndFilter($periodStart, $periodEnd, $dateMode);
         [$locFilter, $locParams, $locTypes] = $this->buildLocationOrFornecimentoFilter($location);
 
         $sql = "
@@ -253,6 +417,7 @@ class PvDashboardRepository extends BaseRepository
             FROM pv
             JOIN equipamentos e ON e.id = pv.equipamento_id
             JOIN pv_item pi ON pi.pv_id = pv.id
+            {$scmJoin}
             WHERE pi.status = ? {$dateFilter} {$locFilter}
         ";
 
@@ -280,23 +445,24 @@ class PvDashboardRepository extends BaseRepository
         return $result->fetch_all(MYSQLI_ASSOC);
     }
 
-    public function topMaterials(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null, array $lpuOrigins = ['lpu_material_clima', 'lpu_material_chiller'], string $approvedStatus = 'SCM aprovado'): array
+    public function topMaterials(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null, array $lpuOrigins = ['lpu_material_clima', 'lpu_material_chiller'], string $approvedStatus = 'SCM aprovado', string $dateMode = 'pv'): array
     {
-        return $this->topItemsByLpuOrigins($periodStart, $periodEnd, $location, $lpuOrigins, $approvedStatus, 'quantidade');
+        return $this->topItemsByLpuOrigins($periodStart, $periodEnd, $location, $lpuOrigins, $approvedStatus, 'quantidade', $dateMode);
     }
 
-    public function topServices(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null, array $lpuOrigins = ['lpu_servico_clima', 'lpu_servico_chiller', 'lpu_civil'], string $approvedStatus = 'SCM aprovado'): array
+    public function topServices(?string $periodStart = null, ?string $periodEnd = null, ?string $location = null, array $lpuOrigins = ['lpu_servico_clima', 'lpu_servico_chiller', 'lpu_civil'], string $approvedStatus = 'SCM aprovado', string $dateMode = 'pv'): array
     {
-        return $this->topItemsByLpuOrigins($periodStart, $periodEnd, $location, $lpuOrigins, $approvedStatus, 'valorTotal');
+        return $this->topItemsByLpuOrigins($periodStart, $periodEnd, $location, $lpuOrigins, $approvedStatus, 'valorTotal', $dateMode);
     }
 
-    private function topItemsByLpuOrigins(?string $periodStart, ?string $periodEnd, ?string $location, array $lpuOrigins, string $approvedStatus, string $orderBy): array
+    private function topItemsByLpuOrigins(?string $periodStart, ?string $periodEnd, ?string $location, array $lpuOrigins, string $approvedStatus, string $orderBy, string $dateMode = 'pv'): array
     {
         if (empty($lpuOrigins)) {
             return [];
         }
 
-        [$filter, $params, $types] = $this->buildFilterParams($periodStart, $periodEnd, $location);
+        [$scmJoin, $dateFilter, $dateParams, $dateTypes] = $this->buildChartDateJoinAndFilter($periodStart, $periodEnd, $dateMode);
+        [$locFilter, $locParams, $locTypes] = $this->buildLocationFilter($location);
 
         $placeholders = implode(',', array_fill(0, count($lpuOrigins), '?'));
         $labelExpr = "COALESCE(NULLIF(TRIM(pi.descricao_lpu), ''), NULLIF(TRIM(pi.descricao), ''))";
@@ -309,17 +475,19 @@ class PvDashboardRepository extends BaseRepository
                    COALESCE(SUM(pi.valor_total), 0) as valorTotal
             FROM pv_item pi
             JOIN pv ON pv.id = pi.pv_id
+            {$scmJoin}
             WHERE pi.lpu_origem IN ({$placeholders})
               AND pi.status = ?
               AND {$labelExpr} IS NOT NULL
-              {$filter}
+              {$dateFilter}
+              {$locFilter}
             GROUP BY {$labelExpr}
             ORDER BY {$orderClause}
             LIMIT 10
         ";
 
-        $allParams = array_merge(array_values($lpuOrigins), [$approvedStatus], $params);
-        $allTypes = str_repeat('s', count($lpuOrigins)) . 's' . $types;
+        $allParams = array_merge(array_values($lpuOrigins), [$approvedStatus], $dateParams, $locParams);
+        $allTypes = str_repeat('s', count($lpuOrigins)) . 's' . $dateTypes . $locTypes;
 
         $result = $this->executePreparedQuery($sql, $allParams, $allTypes);
         return $result->fetch_all(MYSQLI_ASSOC);
