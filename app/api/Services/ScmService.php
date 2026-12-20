@@ -304,6 +304,145 @@ class ScmService
         return in_array($status, self::PV_SYNC_STATUSES, true) ? $status : null;
     }
 
+    /**
+     * Resolve strict 1:1 monetary/quantity updates from approved scm_items rows onto pv_item rows.
+     *
+     * @param array<int, array<string, mixed>> $pvItems
+     * @param array<int, array<string, mixed>> $scmItems
+     * @return array<int, array<string, mixed>>
+     */
+    public static function resolvePvItemValueUpdates(array $pvItems, array $scmItems): array
+    {
+        $activePvItems = array_values(array_filter(
+            $pvItems,
+            static fn (array $item): bool => mb_strtolower(trim((string) ($item['status'] ?? '')), 'UTF-8') !== 'cancelado'
+        ));
+        $indexedScmItems = array_values($scmItems);
+        $pvCount = count($activePvItems);
+        $scmCount = count($indexedScmItems);
+
+        if ($pvCount === 0 || $scmCount === 0 || $pvCount !== $scmCount) {
+            return [];
+        }
+
+        $pairs = [];
+        if ($pvCount === 1) {
+            $pairs[] = [$activePvItems[0], $indexedScmItems[0]];
+        } else {
+            $buckets = [];
+            foreach ($activePvItems as $pvItem) {
+                $matched = self::matchScmItemByNumber($pvItem, $indexedScmItems)
+                    ?? self::matchScmItemByDescriptionOrTotal($pvItem, $indexedScmItems);
+                if ($matched === null) {
+                    continue;
+                }
+                $matchedIdx = array_search($matched, $indexedScmItems, true);
+                if ($matchedIdx === false) {
+                    continue;
+                }
+                $buckets[$matchedIdx][] = $pvItem;
+            }
+            foreach ($buckets as $scmIdx => $matchedPvItems) {
+                if (count($matchedPvItems) === 1) {
+                    $pairs[] = [$matchedPvItems[0], $indexedScmItems[$scmIdx]];
+                }
+            }
+        }
+
+        $updates = [];
+        foreach ($pairs as [$pvItem, $scmItem]) {
+            if (mb_strtolower(trim((string) ($scmItem['status'] ?? '')), 'UTF-8') !== 'scm aprovado') {
+                continue;
+            }
+
+            $oldQty = (float) ($pvItem['quantidade'] ?? 0);
+            $scmQty = (float) ($scmItem['qtde_execucao'] ?? 0);
+            $newQty = $scmQty > 0 ? round($scmQty, 2) : round($oldQty, 2);
+            $newTotal = round((float) ($scmItem['subtotal_execucao'] ?? 0), 2);
+            $oldTotal = round((float) ($pvItem['valor_total'] ?? 0), 2);
+
+            if (abs($newTotal - $oldTotal) < 0.005) {
+                continue;
+            }
+
+            $oldValor = round((float) ($pvItem['valor'] ?? 0), 2);
+
+            $fatura = mb_strtolower(trim((string) ($pvItem['fatura'] ?? 'lpu')), 'UTF-8');
+            if ($fatura === 'flpu') {
+                $bdi = (float) ($pvItem['bdi'] ?? 0);
+                $denom = (1.0 + ($bdi / 100.0)) * ($newQty > 0 ? $newQty : 1.0);
+                $newValorFlpu = $denom > 0 ? round($newTotal / $denom, 2) : $newTotal;
+                $newValor = $oldValor;
+            } else {
+                $scmUnit = (float) ($scmItem['valor'] ?? 0);
+                $unitMatchesTotal = $scmUnit > 0 && $newQty > 0 && abs(($scmUnit * $newQty) - $newTotal) <= 0.05;
+                $newValor = $unitMatchesTotal
+                    ? round($scmUnit, 2)
+                    : ($newQty > 0 ? round($newTotal / $newQty, 2) : $oldValor);
+                $newValorFlpu = null;
+            }
+
+            $updates[] = [
+                'id' => (int) $pvItem['id'],
+                'numero_pv' => (string) ($pvItem['numero_pv'] ?? ''),
+                'quantidade' => $newQty,
+                'valor' => $newValor,
+                'valor_flpu' => $newValorFlpu,
+                'valor_total' => $newTotal,
+                'old_quantidade' => $oldQty,
+                'old_valor_total' => $oldTotal,
+                'new_valor_total' => $newTotal,
+            ];
+        }
+
+        return $updates;
+    }
+
+    /**
+     * Reconcile existing pv_item values once across all linked approved SCM records.
+     *
+     * @return array{scms_checked: int, items_matched: int, items_updated: int, changes: array<int, array<string, mixed>>}
+     */
+    public function reconcileAllLinkedPvValues(bool $dryRun = false): array
+    {
+        $scmCodes = $this->repository->findLinkedScmCodesWithApprovedItems();
+        $itemsMatched = 0;
+        $itemsUpdated = 0;
+        $changes = [];
+
+        foreach ($scmCodes as $scmCode) {
+            $scm = $this->repository->findByScmCode($scmCode);
+            if ($scm === null) {
+                continue;
+            }
+            $scmItems = $this->repository->getItems((int) $scm['id']);
+            $pvItems = $this->repository->findPvItemsByScmCode($scmCode);
+
+            $updates = self::resolvePvItemValueUpdates($pvItems, $scmItems);
+            foreach ($updates as $u) {
+                $itemsMatched++;
+                $u['scm'] = $scmCode;
+                $changes[] = $u;
+                if (!$dryRun && $this->repository->updatePvItemValuesById(
+                    $u['id'],
+                    $u['quantidade'],
+                    $u['valor'],
+                    $u['valor_flpu'],
+                    $u['valor_total']
+                )) {
+                    $itemsUpdated++;
+                }
+            }
+        }
+
+        return [
+            'scms_checked' => count($scmCodes),
+            'items_matched' => $itemsMatched,
+            'items_updated' => $itemsUpdated,
+            'changes' => $changes,
+        ];
+    }
+
     private static function matchScmItemByNumber(array $pvItem, array $scmItems): ?array
     {
         $itemNum = (int) ($pvItem['numero_item'] ?? 0);

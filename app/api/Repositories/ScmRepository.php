@@ -278,9 +278,11 @@ class ScmRepository extends BaseRepository
 
     public function findPvItemsByScmCode(string $scmCode): array
     {
-        $sql = "SELECT id, pv_id, lpu_origem, numero_item, descricao_lpu, descricao, fatura, valor_total, scm, status
-                FROM pv_item
-                WHERE scm = ?";
+        $sql = "SELECT pi.id, pi.pv_id, pv.numero_pv, pi.lpu_origem, pi.numero_item, pi.descricao_lpu, pi.descricao,
+                       pi.fatura, pi.quantidade, pi.valor, pi.valor_flpu, pi.bdi, pi.valor_total, pi.scm, pi.status
+                FROM pv_item pi
+                JOIN pv ON pv.id = pi.pv_id
+                WHERE pi.scm = ?";
         $stmt = $this->safePrepare($sql);
         $stmt->bind_param('s', $scmCode);
         $stmt->execute();
@@ -290,6 +292,43 @@ class ScmRepository extends BaseRepository
             $items[] = $row;
         }
         return $items;
+    }
+
+    public function updatePvItemValuesById(int $itemId, float $quantidade, float $valor, ?float $valorFlpu, float $valorTotal): bool
+    {
+        $sql = "UPDATE pv_item
+                SET quantidade = ?, valor = ?, valor_flpu = ?, valor_total = ?
+                WHERE id = ? AND LOWER(TRIM(COALESCE(status, ''))) != 'cancelado'";
+        $stmt = $this->safePrepare($sql);
+        $stmt->bind_param('ddddi', $quantidade, $valor, $valorFlpu, $valorTotal, $itemId);
+        return $stmt->execute();
+    }
+
+    /**
+     * @return string[]
+     */
+    public function findLinkedScmCodesWithApprovedItems(): array
+    {
+        $sql = "SELECT DISTINCT s.scm
+                FROM scm s
+                JOIN scm_items si ON si.scm_id = s.id
+                WHERE LOWER(TRIM(COALESCE(si.status, ''))) = 'scm aprovado'
+                  AND EXISTS (
+                      SELECT 1 FROM pv_item pi
+                      WHERE pi.scm = s.scm AND pi.scm IS NOT NULL AND pi.scm != ''
+                  )
+                ORDER BY s.scm ASC";
+        $stmt = $this->safePrepare($sql);
+        $stmt->execute();
+        $result = $stmt->get_result();
+        $codes = [];
+        while ($row = $result->fetch_assoc()) {
+            $code = trim((string) ($row['scm'] ?? ''));
+            if ($code !== '') {
+                $codes[] = $code;
+            }
+        }
+        return $codes;
     }
 
     public function updatePvItemStatusById(int $itemId, string $status): bool

@@ -804,5 +804,204 @@ class ScmServiceTest extends TestCase
         $this->assertSame(2, $result['imported']);
         $this->assertSame(['SCM validado', 'SCM verificado'], $savedStatuses);
     }
+
+    public function testResolvePvItemValueUpdatesHandlesLpuFlpuBijectionAndBlocksNtoOne(): void
+    {
+        // 1. Direct 1:1 LPU update (qty + price readjustment)
+        $lpuUpdates = ScmService::resolvePvItemValueUpdates(
+            [[
+                'id' => 10,
+                'fatura' => 'lpu',
+                'lpu_origem' => 'lpu_civil',
+                'numero_item' => 1129,
+                'descricao_lpu' => 'M-1129_GÁS NITROGÊNIO',
+                'descricao' => '',
+                'quantidade' => 4.0,
+                'valor' => 39.05,
+                'valor_flpu' => null,
+                'bdi' => null,
+                'valor_total' => 156.20,
+                'status' => 'SCM aprovado',
+            ]],
+            [[
+                'servico' => 'M-1129 - Gás nitrogênio',
+                'valor' => 84.55,
+                'qtde_execucao' => 4.0,
+                'subtotal_execucao' => 338.20,
+                'status' => 'SCM aprovado',
+            ]]
+        );
+        $this->assertCount(1, $lpuUpdates);
+        $this->assertSame(10, $lpuUpdates[0]['id']);
+        $this->assertEquals(84.55, $lpuUpdates[0]['valor']);
+        $this->assertNull($lpuUpdates[0]['valor_flpu']);
+        $this->assertEquals(338.20, $lpuUpdates[0]['valor_total']);
+
+        // 2. Direct 1:1 FLPU update with 40% BDI adjusts valor_flpu consistently
+        $flpuUpdates = ScmService::resolvePvItemValueUpdates(
+            [[
+                'id' => 20,
+                'fatura' => 'flpu',
+                'lpu_origem' => '',
+                'numero_item' => 0,
+                'descricao_lpu' => '6 tansdutores',
+                'descricao' => '6 tansdutores',
+                'quantidade' => 6.0,
+                'valor' => 2078.00,
+                'valor_flpu' => 17455.20,
+                'bdi' => 40.0,
+                'valor_total' => 12468.00,
+                'status' => 'SCM aprovado',
+            ]],
+            [[
+                'servico' => 'SPOT - ITEM SPOT Sensor control module',
+                'valor' => 0.0,
+                'qtde_execucao' => 6.0,
+                'subtotal_execucao' => 17455.20,
+                'status' => 'SCM aprovado',
+            ]]
+        );
+        $this->assertCount(1, $flpuUpdates);
+        $this->assertEquals(2078.00, $flpuUpdates[0]['valor_flpu']);
+        $this->assertEquals(17455.20, $flpuUpdates[0]['valor_total']);
+
+        // 3. N:1 shared SCM (e.g. PV 260307 with 4 items sharing 1 consolidated SCM row) MUST NOT overwrite
+        $sharedNtoOne = ScmService::resolvePvItemValueUpdates(
+            [
+                ['id' => 31, 'fatura' => 'lpu', 'numero_item' => 66, 'quantidade' => 3, 'valor' => 143.55, 'valor_total' => 430.65, 'status' => 'SCM aprovado'],
+                ['id' => 32, 'fatura' => 'lpu', 'numero_item' => 66, 'quantidade' => 3, 'valor' => 143.55, 'valor_total' => 430.65, 'status' => 'SCM aprovado'],
+            ],
+            [
+                ['servico' => '66 - FILTRO G4', 'valor' => 143.55, 'qtde_execucao' => 6.0, 'subtotal_execucao' => 861.30, 'status' => 'SCM aprovado'],
+            ]
+        );
+        $this->assertSame([], $sharedNtoOne);
+
+        // 4. Non-approved SCM item or Cancelado PV item MUST NOT update
+        $nonApproved = ScmService::resolvePvItemValueUpdates(
+            [['id' => 41, 'fatura' => 'lpu', 'quantidade' => 1, 'valor' => 100, 'valor_total' => 100, 'status' => 'SCM aprovado']],
+            [['servico' => 'Item', 'valor' => 150, 'qtde_execucao' => 1, 'subtotal_execucao' => 150, 'status' => 'SCM enviado']]
+        );
+        $this->assertSame([], $nonApproved);
+
+        $cancelledPv = ScmService::resolvePvItemValueUpdates(
+            [['id' => 42, 'fatura' => 'lpu', 'quantidade' => 1, 'valor' => 100, 'valor_total' => 100, 'status' => 'Cancelado']],
+            [['servico' => 'Item', 'valor' => 150, 'qtde_execucao' => 1, 'subtotal_execucao' => 150, 'status' => 'SCM aprovado']]
+        );
+        $this->assertSame([], $cancelledPv);
+
+        // 5. Strict N:N bijection updates unique matches and skips collisions
+        $bijectionUpdates = ScmService::resolvePvItemValueUpdates(
+            [
+                ['id' => 51, 'fatura' => 'lpu', 'lpu_origem' => 'lpu_material_clima', 'numero_item' => 10, 'descricao_lpu' => 'Item 10', 'quantidade' => 1, 'valor' => 50, 'valor_total' => 50, 'status' => 'SCM aprovado'],
+                ['id' => 52, 'fatura' => 'lpu', 'lpu_origem' => 'lpu_material_clima', 'numero_item' => 20, 'descricao_lpu' => 'Item 20', 'quantidade' => 2, 'valor' => 30, 'valor_total' => 60, 'status' => 'SCM aprovado'],
+            ],
+            [
+                ['servico' => '10 - Item 10', 'valor' => 50, 'qtde_execucao' => 1, 'subtotal_execucao' => 50.25, 'status' => 'SCM aprovado'],
+                ['servico' => '20 - Item 20', 'valor' => 30, 'qtde_execucao' => 2, 'subtotal_execucao' => 60.00, 'status' => 'SCM aprovado'],
+            ]
+        );
+        $this->assertCount(1, $bijectionUpdates);
+        $this->assertSame(51, $bijectionUpdates[0]['id']);
+        $this->assertEquals(50.25, $bijectionUpdates[0]['valor_total']);
+
+        // 6. Items whose valor_total already matches subtotal_execucao MUST NOT be touched even if qty/unit differ
+        $equalTotalSkipped = ScmService::resolvePvItemValueUpdates(
+            [[
+                'id' => 61,
+                'fatura' => 'flpu',
+                'bdi' => 40.0,
+                'valor_flpu' => 429.66,
+                'quantidade' => 2.0,
+                'valor' => 0.0,
+                'valor_total' => 1203.05,
+                'status' => 'SCM aprovado',
+            ]],
+            [[
+                'servico' => 'SPOT - ITEM SPOT Oleo',
+                'valor' => 0.0,
+                'qtde_execucao' => 1.0,
+                'subtotal_execucao' => 1203.05,
+                'status' => 'SCM aprovado',
+            ]]
+        );
+        $this->assertSame([], $equalTotalSkipped);
+    }
+
+    public function testReconcileAllLinkedPvValuesRespectsDryRunAndAppliesUpdates(): void
+    {
+        $repo = $this->createMockRepo();
+        $repo->method('findLinkedScmCodesWithApprovedItems')->willReturn(['540419']);
+        $repo->method('findByScmCode')->with('540419')->willReturn(['id' => 99, 'scm' => '540419']);
+        $repo->method('getItems')->with(99)->willReturn([[
+            'servico' => 'M-1129 - Gás nitrogênio',
+            'valor' => 84.55,
+            'qtde_execucao' => 4.0,
+            'subtotal_execucao' => 338.20,
+            'status' => 'SCM aprovado',
+        ]]);
+        $repo->method('findPvItemsByScmCode')->with('540419')->willReturn([[
+            'id' => 701,
+            'numero_pv' => '260312',
+            'fatura' => 'lpu',
+            'lpu_origem' => 'lpu_civil',
+            'numero_item' => 1129,
+            'descricao_lpu' => 'M-1129_GÁS NITROGÊNIO',
+            'descricao' => '',
+            'quantidade' => 4.0,
+            'valor' => 39.05,
+            'valor_flpu' => null,
+            'bdi' => null,
+            'valor_total' => 156.20,
+            'status' => 'SCM aprovado',
+        ]]);
+
+        $repo->expects($this->never())->method('updatePvItemValuesById');
+
+        $service = $this->createService($repo);
+        $drySummary = $service->reconcileAllLinkedPvValues(true);
+
+        $this->assertSame(1, $drySummary['scms_checked']);
+        $this->assertSame(1, $drySummary['items_matched']);
+        $this->assertSame(0, $drySummary['items_updated']);
+        $this->assertCount(1, $drySummary['changes']);
+        $this->assertEquals(156.20, $drySummary['changes'][0]['old_valor_total']);
+        $this->assertEquals(338.20, $drySummary['changes'][0]['new_valor_total']);
+
+        $applyRepo = $this->createMockRepo();
+        $applyRepo->method('findLinkedScmCodesWithApprovedItems')->willReturn(['540419']);
+        $applyRepo->method('findByScmCode')->with('540419')->willReturn(['id' => 99, 'scm' => '540419']);
+        $applyRepo->method('getItems')->with(99)->willReturn([[
+            'servico' => 'M-1129 - Gás nitrogênio',
+            'valor' => 84.55,
+            'qtde_execucao' => 4.0,
+            'subtotal_execucao' => 338.20,
+            'status' => 'SCM aprovado',
+        ]]);
+        $applyRepo->method('findPvItemsByScmCode')->with('540419')->willReturn([[
+            'id' => 701,
+            'numero_pv' => '260312',
+            'fatura' => 'lpu',
+            'lpu_origem' => 'lpu_civil',
+            'numero_item' => 1129,
+            'descricao_lpu' => 'M-1129_GÁS NITROGÊNIO',
+            'descricao' => '',
+            'quantidade' => 4.0,
+            'valor' => 39.05,
+            'valor_flpu' => null,
+            'bdi' => null,
+            'valor_total' => 156.20,
+            'status' => 'SCM aprovado',
+        ]]);
+        $applyRepo->expects($this->once())
+            ->method('updatePvItemValuesById')
+            ->with(701, 4.0, 84.55, null, 338.20)
+            ->willReturn(true);
+
+        $applyService = $this->createService($applyRepo);
+        $applySummary = $applyService->reconcileAllLinkedPvValues(false);
+
+        $this->assertSame(1, $applySummary['items_updated']);
+    }
 }
 
