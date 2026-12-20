@@ -51,20 +51,24 @@ class PvDashboardService
 
     private const SCM_LINKED_STATUS_GROUPS = [
         'scm_aprovado' => [
-            'label' => 'Faturado',
-            'statuses' => ['SCM aprovado'],
+            'label' => 'SCM Concluído',
+            'statuses' => ['SCM aprovado', 'GERADO'],
+        ],
+        'scm_validado' => [
+            'label' => 'SCM Validado pelo Diretor',
+            'statuses' => ['SCM validado', 'VALIDADO'],
         ],
         'scm_verificado' => [
-            'label' => 'SCM Verificado',
-            'statuses' => ['SCM verificado'],
+            'label' => 'SCM Conf. pela Coordenação',
+            'statuses' => ['SCM verificado', 'VERIFICADO', 'CONFERIDO'],
         ],
         'scm_enviado' => [
-            'label' => 'Em Análise SCM',
-            'statuses' => ['SCM enviado'],
+            'label' => 'SCM em Análise',
+            'statuses' => ['SCM enviado', 'EXECUTADO'],
         ],
         'scm_negado' => [
             'label' => 'Negado',
-            'statuses' => ['SCM negado'],
+            'statuses' => ['SCM negado', 'NEGADO'],
         ],
     ];
 

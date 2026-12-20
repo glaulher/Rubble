@@ -228,6 +228,7 @@ class PvDashboardTopItemsTest extends TestCase
 
         $scm1 = $this->insertTestScm('TSTSCM01', '2099-12-10', '2099-11-20', '2099-11-01');
         $this->insertTestScmItem($scm1, 'SERVICO APROVADO', 1000.00, 'SCM aprovado');
+        $this->insertTestScmItem($scm1, 'SERVICO VALIDADO', 600.00, 'SCM validado');
         $this->insertTestScmItem($scm1, 'SERVICO VERIFICADO', 400.00, 'SCM verificado');
         $this->insertTestScmItem($scm1, 'SERVICO NEGADO', 250.00, 'SCM negado');
         $this->insertTestScmItem($scm1, 'SERVICO EM ABERTO', 9000.00, 'SCM em aberto');
@@ -261,11 +262,12 @@ class PvDashboardTopItemsTest extends TestCase
         $this->assertSame(1, (int) $byStatus['scm aprovado']['scm_count']);
         $this->assertSame(1, (int) $byStatus['scm aprovado']['pv_count']);
 
+        $this->assertEqualsWithDelta(600.00, (float) $byStatus['scm validado']['total_value'], 0.01);
         $this->assertEqualsWithDelta(400.00, (float) $byStatus['scm verificado']['total_value'], 0.01);
         $this->assertEqualsWithDelta(750.00, (float) $byStatus['scm enviado']['total_value'], 0.01);
         $this->assertEqualsWithDelta(250.00, (float) $byStatus['scm negado']['total_value'], 0.01);
 
-        $this->assertEqualsWithDelta(2400.00, (float) $summary['totals']['total_value'], 0.01);
+        $this->assertEqualsWithDelta(3000.00, (float) $summary['totals']['total_value'], 0.01);
         $this->assertSame(2, (int) $summary['totals']['scm_count']);
         $this->assertSame(1, (int) $summary['totals']['pv_count']);
 

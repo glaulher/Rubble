@@ -265,7 +265,7 @@ class PvDashboardRepository extends BaseRepository
                   AND pi.scm != ''
                   {$pvLocFilter}
             )
-            AND LOWER(TRIM(COALESCE(si.status, ''))) != 'scm em aberto'
+            AND LOWER(TRIM(COALESCE(si.status, ''))) NOT IN ('scm em aberto', 'em aberto', 'aberto')
             {$scmDateFilter}
         ";
         $totalValueRow = $this->executePreparedQuery(
@@ -282,7 +282,7 @@ class PvDashboardRepository extends BaseRepository
             JOIN pv ON pv.id = pi.pv_id
             WHERE pi.scm IS NOT NULL
               AND pi.scm != ''
-              AND LOWER(TRIM(COALESCE(si.status, ''))) != 'scm em aberto'
+              AND LOWER(TRIM(COALESCE(si.status, ''))) NOT IN ('scm em aberto', 'em aberto', 'aberto')
               {$pvLocFilter}
               {$scmDateFilter}
         ";

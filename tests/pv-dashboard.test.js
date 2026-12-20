@@ -477,25 +477,40 @@ describe('PV Dashboard - Emissão vs Cobrança por Mês (SCM Aprovado)', () => {
     expect(dashboardSource).toContain("addEventListener('click', exportPvDashboardPdf)");
   });
 
-  it('renders both card group headings, 5 SCM-linked cards, aligned spark bars, and date_mode selector', () => {
+  it('toggles single dynamic card row, heading, 6 SCM cards, aligned spark bars, and matching PDF output', () => {
     globalThis.Chart = class {
       constructor() {}
       destroy() {}
     };
 
+    expect(dashboardViewHtml).toContain('id="pvCardsGroupTitle"');
+    expect(dashboardViewHtml).toContain('id="pvCardsGroupSubtitle"');
+    expect(dashboardViewHtml).toContain('id="pvFunnelCardsGrid"');
+    expect(dashboardViewHtml).toContain('id="pvScmLinkedCardsGrid"');
     expect(dashboardViewHtml).toContain('Funil de PVs (por Data de Emissão)');
-    expect(dashboardViewHtml).toContain('Status das PVs no SCM');
     expect(dashboardViewHtml).toContain('id="filterDateMode"');
     expect(dashboardViewHtml).toContain('value="pv"');
     expect(dashboardViewHtml).toContain('value="scm"');
+    expect(dashboardViewHtml).toContain('SCM Concluído');
+    expect(dashboardViewHtml).toContain('SCM Validado pelo Diretor');
+    expect(dashboardViewHtml).toContain('SCM Conf. pela Coordenação');
+    expect(dashboardViewHtml).toContain('SCM em Análise');
+    expect(dashboardViewHtml).toContain('Total postado no SCM');
 
-    ['pvCardScmLinkedAprovado', 'pvCardScmLinkedVerificado', 'pvCardScmLinkedEnviado', 'pvCardScmLinkedNegado', 'pvCardScmLinkedTotal'].forEach((id) => {
+    [
+      'pvCardScmLinkedAprovado',
+      'pvCardScmLinkedValidado',
+      'pvCardScmLinkedVerificado',
+      'pvCardScmLinkedEnviado',
+      'pvCardScmLinkedNegado',
+      'pvCardScmLinkedTotal',
+    ].forEach((id) => {
       expect(dashboardViewHtml).toContain(`id="${id}"`);
     });
 
     const cardIds = [
       'pvCardScmAprovado', 'pvCardAguardandoLiberacao', 'pvCardLiberadoExecucao', 'pvCardScmEnviado', 'pvCardNegados', 'pvCardTotalGeral',
-      'pvCardScmLinkedAprovado', 'pvCardScmLinkedVerificado', 'pvCardScmLinkedEnviado', 'pvCardScmLinkedNegado', 'pvCardScmLinkedTotal',
+      'pvCardScmLinkedAprovado', 'pvCardScmLinkedValidado', 'pvCardScmLinkedVerificado', 'pvCardScmLinkedEnviado', 'pvCardScmLinkedNegado', 'pvCardScmLinkedTotal',
     ];
     cardIds.forEach((id) => {
       const cardEl = document.getElementById(id);
@@ -509,45 +524,74 @@ describe('PV Dashboard - Emissão vs Cobrança por Mês (SCM Aprovado)', () => {
     modeSelect.value = 'scm';
     expect(getPvFilters().date_mode).toBe('scm');
 
-    renderPvScmLinkedCards({
-      scmLinkedTotalValue: 21000,
+    const scmPayload = {
+      dateMode: 'scm',
+      scmLinkedTotalValue: 25200,
       scmLinkedBreakdown: [
-        { key: 'scm_aprovado', label: 'Faturado', value: 15000, scmCount: 4, pvCount: 3 },
-        { key: 'scm_verificado', label: 'SCM Verificado', value: 3500, scmCount: 2, pvCount: 2 },
-        { key: 'scm_enviado', label: 'Em Análise SCM', value: 2000, scmCount: 1, pvCount: 1 },
+        { key: 'scm_aprovado', label: 'SCM Concluído', value: 15000, scmCount: 4, pvCount: 3 },
+        { key: 'scm_validado', label: 'SCM Validado pelo Diretor', value: 4200, scmCount: 3, pvCount: 2 },
+        { key: 'scm_verificado', label: 'SCM Conf. pela Coordenação', value: 3500, scmCount: 2, pvCount: 2 },
+        { key: 'scm_enviado', label: 'SCM em Análise', value: 2000, scmCount: 1, pvCount: 1 },
         { key: 'scm_negado', label: 'Negado', value: 500, scmCount: 1, pvCount: 1 },
-        { key: 'total_scm', label: 'Total postado no SCM', value: 21000, scmCount: 8, pvCount: 6 },
+        { key: 'total_scm', label: 'Total postado no SCM', value: 25200, scmCount: 11, pvCount: 7 },
       ],
-    });
+    };
 
+    renderPvScmLinkedCards(scmPayload);
+
+    expect(document.getElementById('pvCardsGroupTitle').textContent.trim()).toBe('Status das PVs no SCM');
+    expect(document.getElementById('pvFunnelCardsGrid').classList.contains('hidden')).toBe(true);
+    expect(document.getElementById('pvScmLinkedCardsGrid').classList.contains('hidden')).toBe(false);
     expect(document.getElementById('pvScmLinkedAprovadoVal').textContent).toBe('15.000,00');
     expect(document.getElementById('pvScmLinkedAprovadoScmCount').textContent).toBe('4');
     expect(document.getElementById('pvScmLinkedAprovadoPvCount').textContent).toBe('3');
+    expect(document.getElementById('pvScmLinkedValidadoVal').textContent).toBe('4.200,00');
     expect(document.getElementById('pvScmLinkedVerificadoVal').textContent).toBe('3.500,00');
     expect(document.getElementById('pvScmLinkedEnviadoVal').textContent).toBe('2.000,00');
     expect(document.getElementById('pvScmLinkedNegadoVal').textContent).toBe('500,00');
-    expect(document.getElementById('pvScmLinkedTotalVal').textContent).toBe('21.000,00');
-    expect(document.getElementById('pvCardScmLinkedVerificado').classList.contains('hidden')).toBe(false);
+    expect(document.getElementById('pvScmLinkedTotalVal').textContent).toBe('25.200,00');
+    expect(document.getElementById('pvCardScmLinkedValidado').classList.contains('hidden')).toBe(false);
 
-    const printHtml = buildPvDashboardPrintHtml({
+    // Switching back to pv mode shows Funnel grid & heading and hides SCM grid
+    modeSelect.value = 'pv';
+    renderPvStatusCards({
+      statusTotalValue: 5000,
       statusBreakdown: [{ key: 'scm_aprovado', label: 'Faturado', value: 5000, count: 5 }],
-      scmLinkedBreakdown: [
-        { key: 'scm_aprovado', label: 'Faturado', value: 15000, scmCount: 4, pvCount: 3 },
-        { key: 'scm_verificado', label: 'SCM Verificado', value: 3500, scmCount: 2, pvCount: 2 },
-        { key: 'total_scm', label: 'Total postado no SCM', value: 18500, scmCount: 6, pvCount: 5 },
-      ],
+    });
+    expect(document.getElementById('pvCardsGroupTitle').textContent.trim()).toBe('Funil de PVs (por Data de Emissão)');
+    expect(document.getElementById('pvFunnelCardsGrid').classList.contains('hidden')).toBe(false);
+    expect(document.getElementById('pvScmLinkedCardsGrid').classList.contains('hidden')).toBe(true);
+
+    const printHtmlScm = buildPvDashboardPrintHtml({
+      statusBreakdown: [{ key: 'scm_aprovado', label: 'Faturado', value: 5000, count: 5 }],
+      scmLinkedBreakdown: scmPayload.scmLinkedBreakdown,
       itemsTable: [],
     }, {
       isDark: false,
       filters: { period_start: '2026-12-01', period_end: '2026-12-31', date_mode: 'scm' },
     });
 
-    expect(printHtml).toContain('Funil de PVs (por Data de Emissão)');
-    expect(printHtml).toContain('Status das PVs no SCM');
-    expect(printHtml).toContain('SCM Verificado');
-    expect(printHtml).toContain('4 SCMs • 3 PVs');
-    expect(printHtml).toContain('display:flex;flex-direction:column');
-    expect(printHtml).toContain('margin-top:auto');
-    expect(printHtml).toContain('Base Gráficos/Tabela: Data Efetiva SCM');
+    expect(printHtmlScm).toContain('Status das PVs no SCM');
+    expect(printHtmlScm).not.toContain('Funil de PVs (por Data de Emissão)');
+    expect(printHtmlScm).toContain('SCM Concluído');
+    expect(printHtmlScm).toContain('SCM Validado pelo Diretor');
+    expect(printHtmlScm).toContain('SCM Conf. pela Coordenação');
+    expect(printHtmlScm).toContain('4 SCMs • 3 PVs');
+    expect(printHtmlScm).toContain('display:flex;flex-direction:column');
+    expect(printHtmlScm).toContain('margin-top:auto');
+    expect(printHtmlScm).toContain('Base de Data: Data Efetiva SCM');
+
+    const printHtmlPv = buildPvDashboardPrintHtml({
+      statusBreakdown: [{ key: 'scm_aprovado', label: 'Faturado', value: 5000, count: 5 }],
+      scmLinkedBreakdown: scmPayload.scmLinkedBreakdown,
+      itemsTable: [],
+    }, {
+      isDark: false,
+      filters: { period_start: '2026-12-01', period_end: '2026-12-31', date_mode: 'pv' },
+    });
+
+    expect(printHtmlPv).toContain('Funil de PVs (por Data de Emissão)');
+    expect(printHtmlPv).not.toContain('Status das PVs no SCM');
+    expect(printHtmlPv).not.toContain('SCM Validado pelo Diretor');
   });
 });

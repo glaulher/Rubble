@@ -263,15 +263,16 @@ class PvDashboardServiceTest extends TestCase
             ->willReturn([
                 'byStatus' => [
                     ['status' => 'SCM aprovado', 'scm_count' => 4, 'pv_count' => 3, 'total_value' => '15000.00'],
+                    ['status' => 'SCM validado', 'scm_count' => 3, 'pv_count' => 2, 'total_value' => '4200.00'],
                     ['status' => 'SCM verificado', 'scm_count' => 2, 'pv_count' => 2, 'total_value' => '3500.00'],
                     ['status' => 'SCM enviado', 'scm_count' => 1, 'pv_count' => 1, 'total_value' => '2000.00'],
                     ['status' => 'SCM negado', 'scm_count' => 1, 'pv_count' => 1, 'total_value' => '500.00'],
                     ['status' => 'SCM em aberto', 'scm_count' => 9, 'pv_count' => 9, 'total_value' => '99999.00'],
                 ],
                 'totals' => [
-                    'scm_count' => 8,
-                    'pv_count' => 6,
-                    'total_value' => 21000.00,
+                    'scm_count' => 11,
+                    'pv_count' => 7,
+                    'total_value' => 25200.00,
                 ],
             ]);
 
@@ -279,10 +280,10 @@ class PvDashboardServiceTest extends TestCase
         $result = $service->getStats('2026-12-01', '2026-12-31', 'MESQDTC', null, 'scm');
 
         $this->assertSame('scm', $result['dateMode']);
-        $this->assertEquals(21000.00, $result['scmLinkedTotalValue']);
-        $this->assertCount(5, $result['scmLinkedBreakdown']);
+        $this->assertEquals(25200.00, $result['scmLinkedTotalValue']);
+        $this->assertCount(6, $result['scmLinkedBreakdown']);
         $this->assertSame(
-            ['scm_aprovado', 'scm_verificado', 'scm_enviado', 'scm_negado', 'total_scm'],
+            ['scm_aprovado', 'scm_validado', 'scm_verificado', 'scm_enviado', 'scm_negado', 'total_scm'],
             array_column($result['scmLinkedBreakdown'], 'key')
         );
 
@@ -291,24 +292,29 @@ class PvDashboardServiceTest extends TestCase
             $byKey[$card['key']] = $card;
         }
 
-        $this->assertSame('Faturado', $byKey['scm_aprovado']['label']);
+        $this->assertSame('SCM Concluído', $byKey['scm_aprovado']['label']);
         $this->assertEquals(15000.00, $byKey['scm_aprovado']['value']);
         $this->assertSame(4, $byKey['scm_aprovado']['scmCount']);
         $this->assertSame(3, $byKey['scm_aprovado']['pvCount']);
 
-        $this->assertSame('SCM Verificado', $byKey['scm_verificado']['label']);
+        $this->assertSame('SCM Validado pelo Diretor', $byKey['scm_validado']['label']);
+        $this->assertEquals(4200.00, $byKey['scm_validado']['value']);
+        $this->assertSame(3, $byKey['scm_validado']['scmCount']);
+        $this->assertSame(2, $byKey['scm_validado']['pvCount']);
+
+        $this->assertSame('SCM Conf. pela Coordenação', $byKey['scm_verificado']['label']);
         $this->assertEquals(3500.00, $byKey['scm_verificado']['value']);
         $this->assertSame(2, $byKey['scm_verificado']['scmCount']);
 
-        $this->assertSame('Em Análise SCM', $byKey['scm_enviado']['label']);
+        $this->assertSame('SCM em Análise', $byKey['scm_enviado']['label']);
         $this->assertEquals(2000.00, $byKey['scm_enviado']['value']);
 
         $this->assertSame('Negado', $byKey['scm_negado']['label']);
         $this->assertEquals(500.00, $byKey['scm_negado']['value']);
 
         $this->assertSame('Total postado no SCM', $byKey['total_scm']['label']);
-        $this->assertEquals(21000.00, $byKey['total_scm']['value']);
-        $this->assertSame(8, $byKey['total_scm']['scmCount']);
-        $this->assertSame(6, $byKey['total_scm']['pvCount']);
+        $this->assertEquals(25200.00, $byKey['total_scm']['value']);
+        $this->assertSame(11, $byKey['total_scm']['scmCount']);
+        $this->assertSame(7, $byKey['total_scm']['pvCount']);
     }
 }
