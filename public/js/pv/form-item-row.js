@@ -3,7 +3,7 @@ import { escapeHtml } from '/public/js/core/utils.js';
 import { buttonHtml } from '/public/js/components/button.js';
 import { confirmAction } from '/public/js/core/dom.js';
 import { updateItemUnit } from './form-utils.js';
-import { setupLpuDescriptionAutocomplete, setupStatusAutocomplete } from './form-autocomplete.js';
+import { setupLpuDescriptionAutocomplete, setupStatusAutocomplete } from './form-autocomplete.js?v=2';
 
 export function getItemRowHtml(index, data, lpuOptions) {
   const d = data || {};
@@ -23,6 +23,14 @@ export function getItemRowHtml(index, data, lpuOptions) {
   const qtyAttrs = getQuantityAttrs(unit);
 
   const itemStatus = d.status || 'Aguardando envio';
+  const showOldItemNumber =
+    d.fatura !== 'flpu' &&
+    d.lpu_origem === 'lpu_civil' &&
+    d.numero_item_antigo != null &&
+    String(d.numero_item_antigo).trim() !== '';
+  const oldItemNumberText = showOldItemNumber
+    ? `Antigo ${escapeHtml(String(d.numero_item_antigo))}`
+    : '';
 
   return `
     <div class="item-row bg-slate-50 rounded-2xl border border-slate-200 p-4" data-item-index="${index}" data-unit="${escapeHtml(unit)}">
@@ -71,6 +79,7 @@ export function getItemRowHtml(index, data, lpuOptions) {
           <label class="block text-xs font-semibold text-slate-900 mb-1">N\u00ba Item</label>
           <input type="number" class="item-numero-item w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
             value="${escapeHtml(d.numero_item || '')}" data-index="${index}" ${d.fatura === 'flpu' ? 'disabled' : ''}>
+          <p class="item-numero-item-antigo mt-1 text-xs text-slate-500 ${showOldItemNumber ? '' : 'hidden'}">${oldItemNumberText}</p>
         </div>
         <div>
           <label class="block text-xs font-semibold text-slate-900 mb-1">Valor (cat\u00e1logo)</label>
@@ -201,6 +210,9 @@ export function addItemRow(data, lpuOptions) {
   const faturaSelect = div.querySelector('.item-fatura');
 
   lpuSelect.addEventListener('change', () => {
+    if (lpuSelect.value !== 'lpu_civil') {
+      updateOldItemNumberLabel(div, lpuSelect.value, null);
+    }
     lookupItemRow(index);
     faturaSelect.value = 'lpu';
     toggleItemInvoice(index);
@@ -286,6 +298,25 @@ export function calculateItemTotal(index) {
   });
 }
 
+export function updateOldItemNumberLabel(row, lpuOrigem, oldItemNumber) {
+  if (!row) return;
+  const label = row.querySelector('.item-numero-item-antigo');
+  if (!label) return;
+
+  const hasValue =
+    lpuOrigem === 'lpu_civil' &&
+    oldItemNumber != null &&
+    String(oldItemNumber).trim() !== '';
+
+  if (hasValue) {
+    label.textContent = `Antigo ${oldItemNumber}`;
+    label.classList.remove('hidden');
+  } else {
+    label.textContent = '';
+    label.classList.add('hidden');
+  }
+}
+
 export async function lookupItemRow(index) {
   const row = document.querySelector(`.item-row[data-item-index="${index}"]`);
   if (!row) return;
@@ -293,7 +324,10 @@ export async function lookupItemRow(index) {
   const lpuOrigem = row.querySelector('.item-lpu-origem').value;
   const numeroItem = row.querySelector('.item-numero-item').value;
 
-  if (!lpuOrigem || !numeroItem) return;
+  if (!lpuOrigem || !numeroItem) {
+    updateOldItemNumberLabel(row, lpuOrigem, null);
+    return;
+  }
 
   try {
     const response = await fetch(
@@ -306,10 +340,12 @@ export async function lookupItemRow(index) {
         result.data.descricao || '';
       row.querySelector('.item-valor').value = result.data.valor || 0;
       updateItemUnit(row, result.data.unidade);
+      updateOldItemNumberLabel(row, lpuOrigem, result.data.numero_item_antigo);
     } else {
       row.querySelector('.item-descricao-lpu').value = '';
       row.querySelector('.item-valor').value = 0;
       updateItemUnit(row, '');
+      updateOldItemNumberLabel(row, lpuOrigem, null);
     }
 
     calculateItemTotal(index);
@@ -342,6 +378,7 @@ export function toggleItemInvoice(index) {
     descricaoLpu.value = '';
     valorCatalogo.disabled = true;
     valorCatalogo.value = 0;
+    updateOldItemNumberLabel(row, '', null);
   } else {
     flpuGroups.forEach((el) => el.classList.add('hidden'));
     if (orcamentoGroup) orcamentoGroup.classList.add('hidden');

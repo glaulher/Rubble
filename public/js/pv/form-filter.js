@@ -1,5 +1,5 @@
 import { showToast, confirmAction, showModal, hideModal } from '/public/js/core/dom.js';
-import { getFilterResultHtml } from './form-item-row.js';
+import { getFilterResultHtml } from './form-item-row.js?v=2';
 
 export function toggleFilterButton(index) {
   const row = document.querySelector(`.item-row[data-item-index="${index}"]`);

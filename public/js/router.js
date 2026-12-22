@@ -2,7 +2,7 @@ import { PollingManager } from '/public/js/core/polling.js';
 import { authGuard, updateUserDisplay, applyRoleVisibility, destroyTurnstile, initLogin, getUser } from '/public/js/core/auth.js';
 import { initHome } from '/public/js/home/home-ui.js';
 import { loadHomeForm } from '/public/js/home/form.js';
-import { loadPvForm } from '/public/js/pv/form.js';
+import { loadPvForm } from '/public/js/pv/form.js?v=2';
 import { initPvDashboard } from '/public/js/pv/dashboard.js?v=21';
 import { initPv } from '/public/js/pv/list.js?v=7';
 import { loadUserForm } from '/public/js/user/form.js';

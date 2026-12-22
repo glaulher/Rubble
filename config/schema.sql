@@ -32,7 +32,8 @@ CREATE TABLE `civil_lpu` (
   `numero_item` int(11) NOT NULL,
   `descricao` mediumtext DEFAULT NULL,
   `unidade` varchar(50) DEFAULT NULL,
-  `valor` decimal(10,2) DEFAULT NULL
+  `valor` decimal(10,2) DEFAULT NULL,
+  `numero_item_antigo` int(11) DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------
@@ -351,7 +352,8 @@ CREATE TABLE `usuarios` (
 --
 ALTER TABLE `civil_lpu`
   ADD PRIMARY KEY (`id`),
-  ADD UNIQUE KEY `numero_item` (`numero_item`);
+  ADD UNIQUE KEY `numero_item` (`numero_item`),
+  ADD KEY `idx_civil_lpu_numero_item_antigo` (`numero_item_antigo`);
 
 --
 -- Índices de tabela `cron_controle`

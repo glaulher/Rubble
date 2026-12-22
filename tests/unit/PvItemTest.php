@@ -25,6 +25,7 @@ class PvItemTest extends TestCase
             'scm' => 'SCM-001',
             'laudo' => 'laudo123',
             'filtro_data' => '{"tamanho":"850x636mm","qtd_pecas":6,"area_placa":0.5406,"area_plana_total":3.2436,"qtd_cobrar":6}',
+            'numero_item_antigo' => '710',
         ];
 
         $item = new PvItem($data);
@@ -44,6 +45,7 @@ class PvItemTest extends TestCase
         $this->assertSame('SCM-001', $item->scm);
         $this->assertSame('laudo123', $item->report);
         $this->assertSame('{"tamanho":"850x636mm","qtd_pecas":6,"area_placa":0.5406,"area_plana_total":3.2436,"qtd_cobrar":6}', $item->filterData);
+        $this->assertSame(710, $item->oldItemNumber);
     }
 
     public function testConstructSetsNullForMissingFields(): void
@@ -65,6 +67,7 @@ class PvItemTest extends TestCase
         $this->assertNull($item->scm);
         $this->assertNull($item->report);
         $this->assertNull($item->filterData);
+        $this->assertNull($item->oldItemNumber);
     }
 
     public function testToArrayReturnsAllFields(): void
@@ -101,6 +104,7 @@ class PvItemTest extends TestCase
             'filtro_data' => null,
             'status' => null,
             'orcamento' => null,
+            'numero_item_antigo' => null,
         ];
 
         $this->assertSame($expected, $result);

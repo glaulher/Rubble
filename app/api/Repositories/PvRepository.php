@@ -328,10 +328,19 @@ class PvRepository extends BaseRepository
     public function getItemsByPvId(int $pvId): array
     {
         $sql = "
-            SELECT *
-            FROM pv_item
-            WHERE pv_id = ?
-            ORDER BY id ASC
+            SELECT pi.*,
+                   CASE
+                       WHEN pi.lpu_origem = 'lpu_civil'
+                        AND ABS(COALESCE(pi.valor, 0) - COALESCE(cl.valor, 0)) < 0.01
+                       THEN cl.numero_item_antigo
+                       ELSE NULL
+                   END AS numero_item_antigo
+            FROM pv_item pi
+            LEFT JOIN civil_lpu cl
+                ON pi.lpu_origem = 'lpu_civil'
+               AND cl.numero_item = pi.numero_item
+            WHERE pi.pv_id = ?
+            ORDER BY pi.id ASC
         ";
 
         $stmt = $this->safePrepare($sql);
@@ -357,9 +366,18 @@ class PvRepository extends BaseRepository
         $types = str_repeat('i', count($pvIds));
 
         $sql = "
-            SELECT pi.*, pv.numero_pv
+            SELECT pi.*, pv.numero_pv,
+                   CASE
+                       WHEN pi.lpu_origem = 'lpu_civil'
+                        AND ABS(COALESCE(pi.valor, 0) - COALESCE(cl.valor, 0)) < 0.01
+                       THEN cl.numero_item_antigo
+                       ELSE NULL
+                   END AS numero_item_antigo
             FROM pv_item pi
             JOIN pv ON pv.id = pi.pv_id
+            LEFT JOIN civil_lpu cl
+                ON pi.lpu_origem = 'lpu_civil'
+               AND cl.numero_item = pi.numero_item
             WHERE pi.pv_id IN ($placeholders)
             ORDER BY pi.pv_id, pi.id
         ";
@@ -402,8 +420,9 @@ class PvRepository extends BaseRepository
             return null;
         }
 
+        $extraSelect = $table === 'civil_lpu' ? ', numero_item_antigo' : '';
         $sql = "
-            SELECT descricao, valor, unidade
+            SELECT descricao, valor, unidade{$extraSelect}
             FROM {$table}
             WHERE numero_item = ?
             LIMIT 1
@@ -603,8 +622,9 @@ class PvRepository extends BaseRepository
             return [];
         }
 
+        $extraSelect = $table === 'civil_lpu' ? ', numero_item_antigo' : '';
         $sql = "
-            SELECT numero_item, descricao, valor, unidade
+            SELECT numero_item, descricao, valor, unidade{$extraSelect}
             FROM {$table}
             WHERE descricao LIKE ?
             ORDER BY numero_item

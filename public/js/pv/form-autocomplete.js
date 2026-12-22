@@ -1,6 +1,6 @@
 import { PV_STATUSES } from './constants.js';
 import { updateItemUnit } from './form-utils.js';
-import { calculateItemTotal } from './form-item-row.js';
+import { calculateItemTotal, updateOldItemNumberLabel } from './form-item-row.js?v=2';
 import { getPvLocalOptions, getPvOsOptions, filterEquipamentos, generateCicloOptions } from './form-utils.js';
 
 import { createAutocomplete } from '/public/js/core/autocomplete.js?v=1';
@@ -62,6 +62,7 @@ export function setupLpuDescriptionAutocomplete(index) {
         numeroItemInput.value = item.numero_item;
         valorInput.value = item.valor;
         updateItemUnit(row, item.unidade);
+        updateOldItemNumberLabel(row, lpuOrigemSelect.value, item.numero_item_antigo);
         hide();
         calculateItemTotal(index);
       });
@@ -131,6 +132,7 @@ export function setupLpuDescriptionAutocomplete(index) {
         numeroItemInput.value = item.numero_item;
         valorInput.value = item.valor;
         updateItemUnit(row, item.unidade);
+        updateOldItemNumberLabel(row, lpuOrigemSelect.value, item.numero_item_antigo);
         hide();
         calculateItemTotal(index);
       }

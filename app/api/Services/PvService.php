@@ -4,6 +4,7 @@ namespace App\Api\Services;
 
 use App\Api\Repositories\PvRepository;
 use App\Api\Entities\Pv;
+use App\Api\Entities\PvItem;
 
 class PvService
 {
@@ -410,7 +411,10 @@ class PvService
 
     public function update(array $data): bool
     {
-        $this->validateLpuItems($data['itens'] ?? []);
+        $existingItems = !empty($data['id'])
+            ? $this->repository->getItemsByPvId((int) $data['id'])
+            : [];
+        $this->validateLpuItems($data['itens'] ?? [], $existingItems);
 
         $scmCycle = $this->resolveCycleFromLinkedScms($data['itens'] ?? []);
         if ($scmCycle !== null) {
@@ -556,7 +560,11 @@ class PvService
         ], JSON_PRESERVE_ZERO_FRACTION);
     }
 
-    private function validateLpuItems(array $items): void
+    /**
+     * @param array<int, array<string, mixed>> $items
+     * @param array<int, PvItem> $existingItems
+     */
+    private function validateLpuItems(array $items, array $existingItems = []): void
     {
         foreach ($items as $i => $item) {
             if (($item['fatura'] ?? '') !== 'lpu') {
@@ -577,6 +585,9 @@ class PvService
             $found = $this->lookupLpuItem($lpuOrigin, (int) $itemNumber);
 
             if ($found === null) {
+                if ($this->isPreservedLegacyItem($item, $existingItems)) {
+                    continue;
+                }
                 throw new \RuntimeException(
                     "Item LPU n\u{00e3}o encontrado: {$lpuOrigin} / {$itemNumber}"
                 );
@@ -591,6 +602,32 @@ class PvService
                 );
             }
         }
+    }
+
+    /**
+     * @param array<string, mixed> $item
+     * @param array<int, PvItem> $existingItems
+     */
+    private function isPreservedLegacyItem(array $item, array $existingItems): bool
+    {
+        $origin = (string) ($item['lpu_origem'] ?? '');
+        $number = (int) ($item['numero_item'] ?? 0);
+        $value = (float) ($item['valor'] ?? 0);
+
+        foreach ($existingItems as $existing) {
+            if (!$existing instanceof PvItem) {
+                continue;
+            }
+            if (
+                $existing->lpuOrigin === $origin
+                && (int) $existing->itemNumber === $number
+                && abs((float) ($existing->value ?? 0) - $value) < 0.01
+            ) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function resolveOsToTicketIds(string $os, ?string $pvDate, ?int $equipamentoId = null, ?string $pvStatus = null): array

@@ -21,6 +21,7 @@ class PvItem
     public ?string $filterData;
     public ?string $status;
     public ?string $orcamento;
+    public ?int $oldItemNumber;
 
     public function __construct(array $data)
     {
@@ -41,6 +42,7 @@ class PvItem
         $this->filterData = $data['filtro_data'] ?? null;
         $this->status = $data['status'] ?? null;
         $this->orcamento = $data['orcamento'] ?? null;
+        $this->oldItemNumber = isset($data['numero_item_antigo']) ? (int) $data['numero_item_antigo'] : null;
     }
 
     public function toArray(): array
@@ -63,6 +65,7 @@ class PvItem
             'filtro_data' => $this->filterData,
             'status' => $this->status,
             'orcamento' => $this->orcamento,
+            'numero_item_antigo' => $this->oldItemNumber,
         ];
     }
 }

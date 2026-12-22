@@ -684,4 +684,102 @@ class PvServiceTest extends TestCase
 
         $this->assertSame('2026-05', $savedPayload['ciclo']);
     }
+
+    public function testLookupLpuItemReturnsOldItemNumberForCivilLpu(): void
+    {
+        $repo = $this->createMockRepo();
+        $repo->expects($this->once())
+            ->method('lookupLpuItem')
+            ->with('civil_lpu', 705, PvService::LPU_TABLES)
+            ->willReturn([
+                'descricao' => 'M-705_rele de tempo 0,6 a 6 minutos 127/220v',
+                'valor' => 296.61,
+                'unidade' => 'Unidade',
+                'numero_item_antigo' => 710,
+            ]);
+
+        $service = $this->createService($repo);
+        $result = $service->lookupLpuItem('lpu_civil', 705);
+
+        $this->assertNotNull($result);
+        $this->assertSame(710, $result['numero_item_antigo']);
+    }
+
+    public function testUpdateAllowsUnchangedLegacyLpuItemMissingFromCurrentCatalog(): void
+    {
+        $repo = $this->createMockRepo();
+        $repo->method('lookupLpuItem')->willReturn(null);
+        $repo->method('getItemsByPvId')->with(7)->willReturn([
+            new PvItem([
+                'id' => 11,
+                'pv_id' => 7,
+                'lpu_origem' => 'lpu_civil',
+                'numero_item' => 2406,
+                'descricao_lpu' => 'S-2406_ELETROMECÂNICO SOBREAVISO Téc.I',
+                'valor' => 19.25,
+                'quantidade' => 2,
+                'fatura' => 'lpu',
+            ]),
+        ]);
+        $repo->method('update')->willReturn(true);
+        $repo->method('deleteItemsByPvId')->willReturn(true);
+        $repo->method('saveItem')->willReturn(1);
+        $repo->method('getWorstStatus')->willReturn('SCM aprovado');
+
+        $service = $this->createService($repo);
+        $ok = $service->update([
+            'id' => '7',
+            'local' => 'Sala B',
+            'equipamento_id' => '5',
+            'itens' => [
+                [
+                    'fatura' => 'lpu',
+                    'lpu_origem' => 'lpu_civil',
+                    'numero_item' => 2406,
+                    'descricao_lpu' => 'S-2406_ELETROMECÂNICO SOBREAVISO Téc.I',
+                    'quantidade' => 2,
+                    'valor' => 19.25,
+                    'status' => 'SCM aprovado',
+                ],
+            ],
+        ]);
+
+        $this->assertTrue($ok);
+    }
+
+    public function testUpdateRejectsNewOrChangedLpuItemMissingFromCurrentCatalog(): void
+    {
+        $repo = $this->createMockRepo();
+        $repo->method('lookupLpuItem')->willReturn(null);
+        $repo->method('getItemsByPvId')->with(7)->willReturn([
+            new PvItem([
+                'id' => 11,
+                'pv_id' => 7,
+                'lpu_origem' => 'lpu_civil',
+                'numero_item' => 2406,
+                'valor' => 19.25,
+                'fatura' => 'lpu',
+            ]),
+        ]);
+
+        $service = $this->createService($repo);
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Item LPU não encontrado');
+
+        $service->update([
+            'id' => '7',
+            'local' => 'Sala B',
+            'equipamento_id' => '5',
+            'itens' => [
+                [
+                    'fatura' => 'lpu',
+                    'lpu_origem' => 'lpu_civil',
+                    'numero_item' => 9999,
+                    'quantidade' => 1,
+                    'valor' => 10.0,
+                ],
+            ],
+        ]);
+    }
 }

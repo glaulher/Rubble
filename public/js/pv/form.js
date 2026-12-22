@@ -2,8 +2,8 @@ import { showToast, updateToastProgress, dismissToast } from '/public/js/core/do
 import { uploadFile } from '/public/js/utils/upload.js';
 import { LPU_OPTIONS_ALL, isUnitMinOne, resetPvItemCounter, getPvItemCounter } from './constants.js';
 import { loadLocals, loadOsList, loadEquipamentos, resolveLpuMode, uploadReportFile, uploadOrcamentoFile } from './form-utils.js';
-import { addItemRow, getItemData, toggleItemInvoice, calculateItemTotal, removeItemRow } from './form-item-row.js';
-import { setupLocalAutocomplete, setupOsAutocomplete, setupCicloAutocomplete } from './form-autocomplete.js';
+import { addItemRow, getItemData, toggleItemInvoice, calculateItemTotal, removeItemRow } from './form-item-row.js?v=2';
+import { setupLocalAutocomplete, setupOsAutocomplete, setupCicloAutocomplete } from './form-autocomplete.js?v=2';
 import { toggleFilterButton, openFilterModal, closeFilterModal, saveFilterData, removeFilterData, calculateFilter } from './form-filter.js';
 
 export async function loadPvForm() {
